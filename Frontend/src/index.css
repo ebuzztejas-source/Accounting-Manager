@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --tas-sidebar: #0F2A43;
+    --tas-primary: #1E5AA8;
+    --tas-primary-hover: #174A8C;
+    --tas-accent: #0E9F8E;
+    --tas-bg: #F6F8FB;
+    --tas-card: #FFFFFF;
+    --tas-border: #E2E8F0;
+    --tas-text: #0F172A;
+    --tas-muted: #64748B;
+    --tas-hover: #F1F5F9;
+  }
+
+  html {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 14px;
+    color: #0F172A;
+    background-color: #F6F8FB;
+  }
+
+  body {
+    font-size: 14px;
+    line-height: 1.5;
+    color: #0F172A;
+    background-color: #F6F8FB;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #1E5AA8;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.card-surface {
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
+}
+
+/* Print stylesheet for invoices, quotations, vouchers, payslips, and reports */
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 14mm 16mm 14mm;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    font-size: 12px !important;
+  }
+
+  .no-print,
+  aside,
+  header[data-app-topbar="true"],
+  nav[aria-label="Sidebar"],
+  button:not(.print-keep),
+  [data-print-hide="true"] {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-container {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .card-surface {
+    border-color: #CBD5E1 !important;
+    box-shadow: none !important;
+  }
+
+  table {
+    page-break-inside: auto;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+}

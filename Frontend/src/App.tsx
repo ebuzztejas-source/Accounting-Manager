@@ -1,0 +1,197 @@
+import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
+import { AuthProvider, useAuth } from './auth/AuthContext';
+import { AppShell } from './components/AppShell';
+import { ToastProvider } from './components/Toast';
+
+import { LoginPage } from './features/auth/LoginPage';
+import { SelectCompanyPage } from './features/auth/SelectCompanyPage';
+import { DashboardPage } from './features/dashboard/DashboardPage';
+
+import { QuotationsListPage } from './features/sales/QuotationsListPage';
+import { QuotationEditorPage } from './features/sales/QuotationEditorPage';
+import { InvoicesListPage } from './features/sales/InvoicesListPage';
+import { InvoiceEditorPage } from './features/sales/InvoiceEditorPage';
+import { PaymentsReceivedListPage } from './features/sales/PaymentsReceivedListPage';
+import { PaymentReceivedFormPage } from './features/sales/PaymentReceivedFormPage';
+
+import { BillsListPage } from './features/purchases/BillsListPage';
+import { BillEditorPage } from './features/purchases/BillEditorPage';
+import { PaymentsMadeListPage } from './features/purchases/PaymentsMadeListPage';
+import { PaymentMadeFormPage } from './features/purchases/PaymentMadeFormPage';
+
+import { ExpensesListPage } from './features/expenses/ExpensesListPage';
+import { ExpenseEditorPage } from './features/expenses/ExpenseEditorPage';
+import { CashVouchersListPage } from './features/expenses/CashVouchersListPage';
+import { CashVoucherEditorPage } from './features/expenses/CashVoucherEditorPage';
+
+import { ReceiptsLibraryPage } from './features/receipts/ReceiptsLibraryPage';
+
+import { ContactsListPage } from './features/contacts/ContactsListPage';
+import { ContactDetailPage } from './features/contacts/ContactDetailPage';
+
+import { ProjectsListPage } from './features/projects/ProjectsListPage';
+import { ProjectDetailPage } from './features/projects/ProjectDetailPage';
+
+import { JournalEntriesListPage } from './features/accounting/JournalEntriesListPage';
+import { JournalEntryEditorPage } from './features/accounting/JournalEntryEditorPage';
+import { ChartOfAccountsPage } from './features/accounting/ChartOfAccountsPage';
+import { LedgersPage } from './features/accounting/LedgersPage';
+
+import { BankAccountsPage } from './features/banking/BankAccountsPage';
+import { BankTransfersPage } from './features/banking/BankTransfersPage';
+import { ImportStatementPage } from './features/banking/ImportStatementPage';
+import { ReconciliationPage } from './features/banking/ReconciliationPage';
+
+import { EmployeesListPage } from './features/payroll/EmployeesListPage';
+import { EmployeeDetailPage } from './features/payroll/EmployeeDetailPage';
+import { AdvancesPage } from './features/payroll/AdvancesPage';
+import { PayrollRunsListPage } from './features/payroll/PayrollRunsListPage';
+import { PayrollRunDetailPage } from './features/payroll/PayrollRunDetailPage';
+import { StatutorySummaryPage } from './features/payroll/StatutorySummaryPage';
+
+import { ReportsHubPage } from './features/reports/ReportsHubPage';
+import { ReportViewerPage } from './features/reports/ReportViewerPage';
+import { ExportsPage } from './features/exports/ExportsPage';
+
+import { CompanySettingsPage } from './features/settings/CompanySettingsPage';
+import { UsersRolesPage } from './features/settings/UsersRolesPage';
+import { TaxRatesPage } from './features/settings/TaxRatesPage';
+import { NumberingSettingsPage } from './features/settings/NumberingSettingsPage';
+
+import { ActivityLogPage } from './features/audit/ActivityLogPage';
+import { BackupsPage } from './features/audit/BackupsPage';
+import { DebugLogsPage } from './features/debug/DebugLogsPage';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      retry: false,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+function RequireAuth({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated } = useAuth();
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  return <>{children}</>;
+}
+
+const router = createBrowserRouter([
+  {
+    path: '/login',
+    element: <LoginPage />,
+  },
+  {
+    path: '/select-company',
+    element: (
+      <RequireAuth>
+        <SelectCompanyPage />
+      </RequireAuth>
+    ),
+  },
+  {
+    path: '/',
+    element: (
+      <RequireAuth>
+        <AppShell />
+      </RequireAuth>
+    ),
+    children: [
+      { index: true, element: <DashboardPage /> },
+
+      // Sales
+      { path: 'sales/quotations', element: <QuotationsListPage /> },
+      { path: 'sales/quotations/new', element: <QuotationEditorPage /> },
+      { path: 'sales/quotations/:id', element: <QuotationEditorPage /> },
+      { path: 'sales/invoices', element: <InvoicesListPage /> },
+      { path: 'sales/invoices/new', element: <InvoiceEditorPage /> },
+      { path: 'sales/invoices/:id', element: <InvoiceEditorPage /> },
+      { path: 'sales/payments', element: <PaymentsReceivedListPage /> },
+      { path: 'sales/payments/new', element: <PaymentReceivedFormPage /> },
+
+      // Purchases
+      { path: 'purchases/bills', element: <BillsListPage /> },
+      { path: 'purchases/bills/new', element: <BillEditorPage /> },
+      { path: 'purchases/bills/:id', element: <BillEditorPage /> },
+      { path: 'purchases/payments', element: <PaymentsMadeListPage /> },
+      { path: 'purchases/payments/new', element: <PaymentMadeFormPage /> },
+
+      // Expenses & Cash Vouchers
+      { path: 'expenses', element: <ExpensesListPage /> },
+      { path: 'expenses/new', element: <ExpenseEditorPage /> },
+      { path: 'expenses/:id', element: <ExpenseEditorPage /> },
+      { path: 'cash-vouchers', element: <CashVouchersListPage /> },
+      { path: 'cash-vouchers/new', element: <CashVoucherEditorPage /> },
+      { path: 'cash-vouchers/:id', element: <CashVoucherEditorPage /> },
+
+      // Receipts Library
+      { path: 'receipts', element: <ReceiptsLibraryPage /> },
+
+      // Contacts
+      { path: 'contacts', element: <ContactsListPage /> },
+      { path: 'contacts/:id', element: <ContactDetailPage /> },
+
+      // Projects & Sites
+      { path: 'projects', element: <ProjectsListPage /> },
+      { path: 'projects/:id', element: <ProjectDetailPage /> },
+
+      // Accounting
+      { path: 'accounting/journal', element: <JournalEntriesListPage /> },
+      { path: 'accounting/journal/new', element: <JournalEntryEditorPage /> },
+      { path: 'accounting/journal/:id', element: <JournalEntryEditorPage /> },
+      { path: 'accounting/chart-of-accounts', element: <ChartOfAccountsPage /> },
+      { path: 'accounting/ledger', element: <LedgersPage /> },
+
+      // Banking
+      { path: 'banking/accounts', element: <BankAccountsPage /> },
+      { path: 'banking/transfers', element: <BankTransfersPage /> },
+      { path: 'banking/import', element: <ImportStatementPage /> },
+      { path: 'banking/reconcile/:id', element: <ReconciliationPage /> },
+
+      // Payroll
+      { path: 'payroll/employees', element: <EmployeesListPage /> },
+      { path: 'payroll/employees/:id', element: <EmployeeDetailPage /> },
+      { path: 'payroll/advances', element: <AdvancesPage /> },
+      { path: 'payroll/runs', element: <PayrollRunsListPage /> },
+      { path: 'payroll/runs/:id', element: <PayrollRunDetailPage /> },
+      { path: 'payroll/statutory', element: <StatutorySummaryPage /> },
+
+      // Reports & Exports
+      { path: 'reports', element: <ReportsHubPage /> },
+      { path: 'reports/:reportKey', element: <ReportViewerPage /> },
+      { path: 'exports', element: <ExportsPage /> },
+
+      // Settings
+      { path: 'settings/company', element: <CompanySettingsPage /> },
+      { path: 'settings/users', element: <UsersRolesPage /> },
+      { path: 'settings/tax-rates', element: <TaxRatesPage /> },
+      { path: 'settings/numbering', element: <NumberingSettingsPage /> },
+
+      // Activity Log, Backups, and Developer Debug
+      { path: 'audit', element: <ActivityLogPage /> },
+      { path: 'backups', element: <BackupsPage /> },
+      { path: 'debug', element: <DebugLogsPage /> },
+
+      // Fallback
+      { path: '*', element: <Navigate to="/" replace /> },
+    ],
+  },
+]);
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </AuthProvider>
+    </QueryClientProvider>
+  );
+}

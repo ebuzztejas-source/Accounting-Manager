@@ -1,0 +1,6 @@
+{
+  "name": "TAS Accounting",
+  "description": "Cloud accounting web application for construction companies in Tanzania with multi-company, projects & sites, VAT 18%, bank reconciliation, and payroll.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,98 @@
+import { useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { Plus } from 'lucide-react';
+import { listPaymentsMade } from '../../api/purchases';
+import type { PaymentMade } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
+import { DataTable, type DataTableColumn } from '../../components/DataTable';
+import { MoneyCell } from '../../components/MoneyCell';
+import { PageHeader } from '../../components/PageHeader';
+import { formatDate } from '../../lib/dates';
+import { useListNewShortcut } from '../../lib/useListNewShortcut';
+
+export function PaymentsMadeListPage() {
+  const { companyId, can } = useAuth();
+  const navigate = useNavigate();
+
+  const goNew = useCallback(() => navigate('/purchases/payments/new'), [navigate]);
+  useListNewShortcut(goNew, can('post_document'));
+
+  const { data: rows = [], isLoading, error, refetch } = useQuery({
+    queryKey: ['payments-made', companyId],
+    queryFn: () => listPaymentsMade(companyId || 'comp-mlima'),
+    enabled: !!companyId,
+  });
+
+  const columns: DataTableColumn<PaymentMade>[] = [
+    {
+      key: 'number',
+      header: 'Payment #',
+      sortValue: (r) => r.number,
+      render: (r) => <span className="font-medium text-[#1E5AA8]">{r.number}</span>,
+    },
+    {
+      key: 'date',
+      header: 'Date',
+      sortValue: (r) => r.date,
+      render: (r) => <span className="tabular-nums">{formatDate(r.date)}</span>,
+    },
+    {
+      key: 'supplier',
+      header: 'Supplier',
+      sortValue: (r) => r.supplierName,
+      render: (r) => r.supplierName,
+    },
+    {
+      key: 'account',
+      header: 'Paid From',
+      render: (r) => r.bankAccountName,
+    },
+    {
+      key: 'reference',
+      header: 'Reference',
+      render: (r) => <span className="font-mono text-xs text-[#64748B]">{r.reference}</span>,
+    },
+    {
+      key: 'amount',
+      header: 'Amount Paid',
+      align: 'right',
+      sortValue: (r) => Number(r.amount),
+      render: (r) => <MoneyCell amount={r.amount} className="font-semibold" />,
+    },
+  ];
+
+  return (
+    <div>
+      <PageHeader
+        title="Payments Made"
+        subtitle="Supplier remittances allocated against posted bills"
+        primaryAction={
+          can('post_document') ? (
+            <button
+              type="button"
+              onClick={goNew}
+              className="inline-flex items-center gap-1.5 h-9 px-4 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px]"
+            >
+              <Plus className="w-4 h-4" />
+              Pay Supplier
+            </button>
+          ) : undefined
+        }
+      />
+
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getRowKey={(r) => r.id}
+        loading={isLoading}
+        error={error}
+        onRetry={() => refetch()}
+        emptyTitle="No supplier payments recorded"
+        emptyDescription="Record a bank or mobile money remittance against open supplier bills."
+        emptyActionLabel={can('post_document') ? 'Pay Supplier' : undefined}
+        onEmptyAction={can('post_document') ? goNew : undefined}
+      />
+    </div>
+  );
+}

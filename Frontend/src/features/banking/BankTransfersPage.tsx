@@ -1,0 +1,215 @@
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus } from 'lucide-react';
+import { createBankTransfer, listBankAccounts, listBankTransfers } from '../../api/banking';
+import type { BankTransfer } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { DataTable, type DataTableColumn } from '../../components/DataTable';
+import { DatePicker } from '../../components/DatePicker';
+import { ErrorBanner } from '../../components/ErrorBanner';
+import { MoneyCell } from '../../components/MoneyCell';
+import { MoneyInput } from '../../components/MoneyInput';
+import { PageHeader } from '../../components/PageHeader';
+import { useToast } from '../../components/Toast';
+import { formatDate, TODAY_ISO } from '../../lib/dates';
+
+export function BankTransfersPage() {
+  const { companyId, can } = useAuth();
+  const qc = useQueryClient();
+  const { pushToast } = useToast();
+
+  const [showForm, setShowForm] = useState(false);
+  const [date, setDate] = useState(TODAY_ISO);
+  const [fromId, setFromId] = useState('');
+  const [toId, setToId] = useState('');
+  const [amount, setAmount] = useState('0.00');
+  const [reference, setReference] = useState('');
+  const [notes, setNotes] = useState('');
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<unknown>(null);
+
+  const { data: banks = [] } = useQuery({
+    queryKey: ['bank-accounts', companyId],
+    queryFn: () => listBankAccounts(companyId || 'comp-mlima'),
+    enabled: !!companyId,
+  });
+
+  useEffect(() => {
+    if (banks.length >= 2 && !fromId && !toId) {
+      setFromId(banks[0].id);
+      setToId(banks[1].id);
+    }
+  }, [banks, fromId, toId]);
+
+  const { data: transfers = [], isLoading, error, refetch } = useQuery({
+    queryKey: ['bank-transfers', companyId],
+    queryFn: () => listBankTransfers(companyId || 'comp-mlima'),
+    enabled: !!companyId,
+  });
+
+  const handleSubmit = async () => {
+    setFormError(null);
+    if (!companyId || !fromId || !toId || Number(amount) <= 0) {
+      setFormError(new Error('Select distinct accounts and enter an amount greater than zero.'));
+      setConfirmOpen(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      const fromBank = banks.find((b) => b.id === fromId);
+      const toBank = banks.find((b) => b.id === toId);
+      const saved = await createBankTransfer(companyId, {
+        date,
+        fromAccountId: fromId,
+        fromAccountName: fromBank?.name ?? '',
+        toAccountId: toId,
+        toAccountName: toBank?.name ?? '',
+        amount,
+        reference: reference || `TRF-${Date.now().toString().slice(-4)}`,
+        notes,
+      });
+      await qc.invalidateQueries({ queryKey: ['bank-transfers'] });
+      await qc.invalidateQueries({ queryKey: ['bank-accounts'] });
+      setShowForm(false);
+      setAmount('0.00');
+      setReference('');
+      setNotes('');
+      pushToast({ title: 'Transfer posted', message: saved.number, variant: 'success' });
+    } catch (err) {
+      setFormError(err);
+    } finally {
+      setSaving(false);
+      setConfirmOpen(false);
+    }
+  };
+
+  const columns: DataTableColumn<BankTransfer>[] = [
+    { key: 'number', header: 'Transfer #', render: (r) => <span className="font-medium text-[#1E5AA8]">{r.number}</span> },
+    { key: 'date', header: 'Date', render: (r) => <span className="tabular-nums">{formatDate(r.date)}</span> },
+    { key: 'from', header: 'From Account', render: (r) => r.fromAccountName },
+    { key: 'to', header: 'To Account', render: (r) => r.toAccountName },
+    { key: 'ref', header: 'Reference', render: (r) => <span className="font-mono text-xs text-[#64748B]">{r.reference}</span> },
+    { key: 'amount', header: 'Amount', align: 'right', render: (r) => <MoneyCell amount={r.amount} className="font-semibold" /> },
+  ];
+
+  return (
+    <div>
+      <PageHeader
+        title="Bank Transfers"
+        subtitle="Move funds between company bank accounts and petty cash"
+        backTo="/banking/accounts"
+        backLabel="Back to Bank Accounts"
+        primaryAction={
+          can('post_document') ? (
+            <button
+              type="button"
+              onClick={() => setShowForm((s) => !s)}
+              className="inline-flex items-center gap-1.5 h-9 px-4 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px]"
+            >
+              <Plus className="w-4 h-4" />
+              New Transfer
+            </button>
+          ) : undefined
+        }
+      />
+
+      {formError ? <ErrorBanner error={formError} className="mb-4" /> : null}
+
+      {showForm && (
+        <div className="card-surface p-4 mb-5 space-y-4">
+          <h2 className="text-sm font-semibold text-[#0F172A]">Record Inter-Account Transfer</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <DatePicker id="trf-date" label="Transfer Date" value={date} onChange={setDate} />
+            <div>
+              <label htmlFor="trf-from" className="block text-xs font-medium text-[#0F172A] mb-1">From Account</label>
+              <select
+                id="trf-from"
+                value={fromId}
+                onChange={(e) => setFromId(e.target.value)}
+                className="w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+              >
+                {banks.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="trf-to" className="block text-xs font-medium text-[#0F172A] mb-1">To Account</label>
+              <select
+                id="trf-to"
+                value={toId}
+                onChange={(e) => setToId(e.target.value)}
+                className="w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+              >
+                {banks.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="trf-amt" className="block text-xs font-medium text-[#0F172A] mb-1">Amount (TZS)</label>
+              <MoneyInput id="trf-amt" value={amount} onChange={setAmount} />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="trf-ref" className="block text-xs font-medium text-[#0F172A] mb-1">Reference</label>
+              <input
+                id="trf-ref"
+                type="text"
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+                className="w-full h-9 px-2.5 text-sm border border-[#E2E8F0] rounded-[6px]"
+              />
+            </div>
+            <div>
+              <label htmlFor="trf-notes" className="block text-xs font-medium text-[#0F172A] mb-1">Notes</label>
+              <input
+                id="trf-notes"
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full h-9 px-2.5 text-sm border border-[#E2E8F0] rounded-[6px]"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowForm(false)} className="px-3.5 py-2 text-sm border border-[#E2E8F0] rounded-[6px]">
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              className="px-4 py-2 text-sm font-medium text-white bg-[#1E5AA8] rounded-[6px]"
+            >
+              Post Transfer
+            </button>
+          </div>
+        </div>
+      )}
+
+      <DataTable
+        rows={transfers}
+        columns={columns}
+        getRowKey={(r) => r.id}
+        loading={isLoading}
+        error={error}
+        onRetry={() => refetch()}
+        emptyTitle="No bank transfers recorded"
+        emptyDescription="Transfer funds between bank accounts or replenish petty cash."
+      />
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Post bank transfer?"
+        description="This immediately adjusts the ledger balances of both selected bank accounts."
+        confirmLabel="Post Transfer"
+        loading={saving}
+        onConfirm={handleSubmit}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </div>
+  );
+}
