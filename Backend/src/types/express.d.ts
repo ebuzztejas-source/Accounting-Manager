@@ -1,4 +1,4 @@
-import type { AuthIdentity } from '../auth.js';
+import type { AuthIdentity } from '../modules/auth/auth.types.js';
 
 declare global {
   namespace Express {

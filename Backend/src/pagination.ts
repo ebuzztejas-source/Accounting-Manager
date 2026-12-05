@@ -30,6 +30,36 @@ export function decodeCursor(value: string): KeysetCursor {
   });
 }
 
+export interface NameCursor {
+  name: string;
+  id: string;
+}
+
+export function encodeNameCursor(cursor: NameCursor): string {
+  return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
+}
+
+export function decodeNameCursor(value: string): NameCursor {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'name' in parsed &&
+      'id' in parsed &&
+      typeof parsed.name === 'string' &&
+      typeof parsed.id === 'string'
+    ) {
+      return { name: parsed.name, id: parsed.id };
+    }
+  } catch {
+    // Normalize malformed cursors to the API's validation error.
+  }
+  throw new AppError('VALIDATION_ERROR', 'The pagination cursor is invalid.', {
+    layer: 'route/validation',
+  });
+}
+
 export function parseLimit(value: unknown): number {
   if (value === undefined) return 50;
   const parsed = typeof value === 'string' ? Number(value) : Number.NaN;

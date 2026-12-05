@@ -9,6 +9,9 @@ types.setTypeParser(1700, (value) => value);
 export const pool = new Pool({
   connectionString: env.nodeEnv === 'test' ? env.testDatabaseUrl : env.databaseUrl,
   max: env.pgPoolMax,
+  // Keep pooled connections alive: reconnecting through the Supabase pooler
+  // costs hundreds of ms, which dominates report/dashboard latency.
+  idleTimeoutMillis: 0,
 });
 
 export type QueryValues = QueryConfig['values'];

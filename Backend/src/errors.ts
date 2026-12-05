@@ -10,6 +10,8 @@ export type AppErrorCode =
   | 'CONFLICT'
   | 'PERIOD_LOCKED'
   | 'UNBALANCED'
+  | 'DUPLICATE_BILL'
+  | 'RECEIPT_REQUIRED'
   | 'RATE_LIMITED'
   | 'INTERNAL';
 
@@ -21,6 +23,8 @@ const statusByCode: Record<AppErrorCode, number> = {
   CONFLICT: 409,
   PERIOD_LOCKED: 422,
   UNBALANCED: 422,
+  DUPLICATE_BILL: 409,
+  RECEIPT_REQUIRED: 422,
   RATE_LIMITED: 429,
   INTERNAL: 500,
 };

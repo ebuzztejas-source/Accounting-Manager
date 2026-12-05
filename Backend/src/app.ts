@@ -5,6 +5,7 @@ import { pool, type Queryable } from './db.js';
 import { AppError, errorHandler } from './errors.js';
 import { healthController } from './controllers/health.controller.js';
 import { requestContext } from './requestContext.js';
+import { createApiRouter } from './modules/api.routes.js';
 
 export interface AppOptions {
   executor?: Queryable;
@@ -40,6 +41,7 @@ export function createApp(options: AppOptions = {}): Application {
   const app = express();
   const executor = options.executor ?? pool;
   const storageProbe = options.storageProbe ?? probeStorage;
+  const apiRouter = options.apiRouter ?? createApiRouter(executor);
   const health = healthController(executor, storageProbe);
 
   app.disable('x-powered-by');
@@ -49,7 +51,7 @@ export function createApp(options: AppOptions = {}): Application {
   app.get('/health', health.health);
   app.get('/ready', health.ready);
 
-  if (options.apiRouter) app.use('/api/v1', options.apiRouter);
+  app.use('/api/v1', apiRouter);
   app.use('/api/v1', (_req, _res, next) => {
     next(
       new AppError('NOT_FOUND', 'The requested API route was not found.', {

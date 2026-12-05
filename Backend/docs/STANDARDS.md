@@ -30,6 +30,16 @@ Keep the backend in `Backend/` and organize implementation by responsibility:
 - Scope record lookups by both the record ID and company ID. Return 404 for records outside the active company to avoid revealing another tenant's data.
 - Use role middleware for role-restricted operations. Return 401 when authentication is missing or invalid and 403 when the verified role is insufficient.
 
+## Authentication and users
+
+- Hash passwords with Argon2id and require at least 10 characters. After five failed password attempts, lock the account for 15 minutes. Return the same login error for an unknown email and a wrong password, and rate-limit login to 10 attempts per minute per IP.
+- Access JWTs last 15 minutes. Refresh tokens contain 64 random bytes, are stored only as SHA-256 hashes, and expire after seven days. Rotate them on refresh; reuse of a revoked token revokes every active refresh token for that user.
+- `BOOTSTRAP_TOKEN` protects first-owner bootstrap, which is permitted only while `users` is empty. Bootstrap currently creates the initial user only; company creation and membership require a separate onboarding flow.
+- Authenticate the bearer token before checking `X-Company-Id`. Company-scoped middleware verifies an active `company_users` membership and attaches its company and role to the request. Permission checks use the single map in `src/lib/permissions.ts`; routes must call `requirePermission(...)` rather than hardcoding role decisions.
+- The supported company roles are `owner`, `accountant`, `data_entry`, `hr_payroll`, and `viewer`. The permission map is based on the existing frontend permission matrix and is tested across every role.
+- Record successful and failed logins in `audit_logs` with request IP and user agent. Never log passwords, access tokens, refresh tokens, or bootstrap credentials. Configure a production `JWT_SECRET` of at least 32 characters and a strong `BOOTSTRAP_TOKEN`; test-only signing/bootstrap defaults must not be used in production.
+- User listing, invitations, role changes, and deactivation are scoped to the verified company. Preserve at least one active owner in each company.
+
 ## Query and write patterns
 
 - Do not issue N+1 queries. Batch related reads with joins or `WHERE id = ANY($1)` and insert collections with one `unnest` or multi-row `VALUES` statement.

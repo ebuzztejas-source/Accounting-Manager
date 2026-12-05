@@ -1,0 +1,84 @@
+import type { Request } from 'express';
+import { AppError } from '../../errors.js';
+import { asyncHandler } from '../../lib/asyncHandler.js';
+import { requestStorage } from '../../requestContext.js';
+import type { RequestMetadata } from '../auth/auth.types.js';
+import {
+  attachmentDownloadUrl,
+  confirmAttachment,
+  deleteAttachment,
+  listAttachments,
+  parseReceiptQuery,
+  presignAttachment,
+  searchReceipts,
+} from './attachments.service.js';
+
+function requestBody(req: Request): Record<string, unknown> {
+  const body: unknown = req.body;
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new AppError('VALIDATION_ERROR', 'A JSON object body is required.', {
+      layer: 'route/validation',
+    });
+  }
+  return body as Record<string, unknown>;
+}
+
+function metadata(req: Request): RequestMetadata & { actorUserId: string } {
+  const actorUserId = req.auth?.userId;
+  if (!actorUserId) {
+    throw new AppError('UNAUTHENTICATED', 'Authentication is required.', { layer: 'auth' });
+  }
+  return {
+    actorUserId,
+    requestId: requestStorage.getStore()?.requestId ?? req.header('X-Request-Id') ?? '',
+    ip: req.ip || null,
+    userAgent: req.get('user-agent') ?? null,
+  };
+}
+
+function companyId(req: Request): string {
+  const id = req.auth?.companyId;
+  if (!id) {
+    throw new AppError('UNAUTHENTICATED', 'Company access is required.', { layer: 'auth' });
+  }
+  return id;
+}
+
+export const presignAttachmentController = asyncHandler(async (req, res) => {
+  const result = await presignAttachment(companyId(req), requestBody(req), metadata(req));
+  res.status(201).json({ data: result, meta: {} });
+});
+
+export const confirmAttachmentController = asyncHandler(async (req, res) => {
+  const attachment = await confirmAttachment(companyId(req), requestBody(req), metadata(req));
+  res.status(201).json({ data: attachment, meta: {} });
+});
+
+export const listAttachmentsController = asyncHandler(async (req, res) => {
+  const attachments = await listAttachments(
+    companyId(req),
+    req.query.entityType,
+    req.query.entityId,
+  );
+  res.json({ data: attachments, meta: {} });
+});
+
+export const attachmentUrlController = asyncHandler(async (req, res) => {
+  const result = await attachmentDownloadUrl(companyId(req), req.params.id ?? '', metadata(req));
+  res.json({ data: result, meta: {} });
+});
+
+export const deleteAttachmentController = asyncHandler(async (req, res) => {
+  await deleteAttachment(companyId(req), req.params.id ?? '');
+  res.status(204).end();
+});
+
+export const searchReceiptsController = asyncHandler(async (req, res) => {
+  const { filters, limit } = parseReceiptQuery(req.query as Record<string, unknown>);
+  const cursor = req.query.cursor;
+  const result = await searchReceipts(companyId(req), filters, limit, cursor);
+  res.json({
+    data: result.receipts,
+    meta: { nextCursor: result.nextCursor },
+  });
+});

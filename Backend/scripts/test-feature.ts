@@ -26,6 +26,7 @@ const result = spawnSync(
   {
     cwd: backendDirectory,
     encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, LOG_LEVEL: process.env.LOG_LEVEL ?? 'debug' },
   },
 );
