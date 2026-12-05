@@ -160,4 +160,4 @@ cd frontend && npx playwright test   # end-to-end tests
 
 ## License
 
-Add a license here (for example MIT), or state "All rights reserved" if the code belongs to a client.
+"All rights reserved"
