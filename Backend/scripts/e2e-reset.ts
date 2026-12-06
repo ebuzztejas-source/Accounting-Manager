@@ -19,6 +19,17 @@ if (!url) {
   process.exit(1);
 }
 
+// SAFETY: this script TRUNCATEs every business table. It exists for E2E runs
+// against a disposable test database. Refuse to run unless explicitly confirmed
+// — the dev and test databases may be the same real database.
+if (!process.argv.includes('--confirm-reset')) {
+  console.error(
+    'Refusing to run: this truncates ALL business data.\n' +
+      'Only use against a disposable test DB. To proceed anyway: npx tsx scripts/e2e-reset.ts --confirm-reset',
+  );
+  process.exit(1);
+}
+
 export const E2E_PASSWORD = process.env.E2E_PASSWORD ?? 'E2eTest#2024';
 export const E2E_USERS = {
   owner: 'owner@e2e.test',

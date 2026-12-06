@@ -144,7 +144,7 @@ SELECT created_at, user_id, entity_type, action FROM audit_logs ORDER BY created
 
 ```powershell
 cd Backend
-$env:NODE_ENV="test"; npx tsx scripts/e2e-reset.ts
+$env:NODE_ENV="test"; npx tsx scripts/e2e-reset.ts --confirm-reset
 ```
 
 This truncates all business tables and re-seeds the 5 users + company + statutory rates. **It wipes real data — same DB is used for dev and test.**

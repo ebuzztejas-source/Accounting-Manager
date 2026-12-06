@@ -94,6 +94,50 @@ export async function getActiveCompany(companyId: string): Promise<Company> {
   return res.data;
 }
 
+export async function createCompany(
+  input: Partial<Company> & { name: string },
+): Promise<Company> {
+  const res = await apiRequest<Company>({
+    method: 'POST',
+    url: '/api/v1/companies',
+    body: input,
+    mapRequest: (b) => {
+      const c = b as Partial<Company>;
+      return {
+        name: c.name,
+        legalName: c.name,
+        tin: c.tin || null,
+        vrn: c.vrn || null,
+        address: c.address || null,
+        city: c.city || null,
+        country: 'Tanzania',
+        baseCurrency: c.baseCurrency || 'TZS',
+      };
+    },
+    mapResponse: (data) => companyViewToCompany(data as BackendCompanyView),
+    mockHandler: async () => {
+      await mockDelay();
+      const created: Company = {
+        id: `comp-${Date.now()}`,
+        name: input.name,
+        tin: input.tin ?? '',
+        vrn: input.vrn ?? '',
+        address: input.address ?? '',
+        city: input.city ?? '',
+        phone: '',
+        email: '',
+        baseCurrency: input.baseCurrency ?? 'TZS',
+        defaultVatRate: '18.00',
+        periodLockDate: null,
+        numbering: { ...DEFAULT_NUMBERING },
+      };
+      mockDb.companies.push(created);
+      return { data: created };
+    },
+  });
+  return res.data;
+}
+
 function numberingToSettingsBody(n: NumberingSettings): Record<string, unknown> {
   return {
     invoicePrefix: n.invoicePrefix,
