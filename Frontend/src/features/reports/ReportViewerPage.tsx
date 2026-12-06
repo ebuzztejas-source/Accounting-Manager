@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, Download, FileSpreadsheet, Printer } from 'lucide-react';
-import { createExportJob } from '../../api/exports';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, Download, FileSpreadsheet, FileText, Printer } from 'lucide-react';
+import {
+  exportTypeForReport,
+  runExportAndDownload,
+} from '../../api/exports';
 import { listProjects } from '../../api/projects';
-import { generateReport, type ReportFilter, type ReportKey, type ReportRow } from '../../api/reports';
+import { generateReport, type ReportKey, type ReportRow } from '../../api/reports';
 import { useAuth } from '../../auth/AuthContext';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { FilterBar } from '../../components/FilterBar';
@@ -27,10 +30,16 @@ const REPORT_KEYS: Array<{ key: ReportKey; label: string }> = [
   { key: 'cash-position', label: 'Cash Position' },
 ];
 
-const PERIOD_LABELS: Record<ReportFilter['period'], string> = {
-  this_month: 'December 2026 (Current Month)',
-  q4_2026: 'Q4 2026 (Oct – Dec 2026)',
-  ytd_2026: 'Year to Date 2026',
+type PeriodPreset = 'this_month' | 'q4_2026' | 'ytd_2026' | 'custom';
+
+const PERIODS: Record<Exclude<PeriodPreset, 'custom'>, { from: string; to: string; label: string }> = {
+  this_month: {
+    from: `${TODAY_ISO.slice(0, 7)}-01`,
+    to: TODAY_ISO,
+    label: 'This Month',
+  },
+  q4_2026: { from: '2026-10-01', to: '2026-12-31', label: 'Q4 2026 (Oct – Dec)' },
+  ytd_2026: { from: '2026-01-01', to: TODAY_ISO, label: 'Year to Date 2026' },
 };
 
 function isValidReportKey(val: string | undefined): val is ReportKey {
@@ -42,12 +51,37 @@ export function ReportViewerPage() {
   const navigate = useNavigate();
   const { companyId } = useAuth();
   const { pushToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const reportKey: ReportKey = isValidReportKey(rawKey) ? rawKey : 'profit-and-loss';
 
-  const [period, setPeriod] = useState<ReportFilter['period']>('this_month');
-  const [projectId, setProjectId] = useState('');
-  const [siteId, setSiteId] = useState('');
+  // Filters live in the URL — reports are bookmarkable/shareable.
+  const from = searchParams.get('from') ?? PERIODS.this_month.from;
+  const to = searchParams.get('to') ?? PERIODS.this_month.to;
+  const projectId = searchParams.get('projectId') ?? '';
+  const siteId = searchParams.get('siteId') ?? '';
+
+  const preset: PeriodPreset = useMemo(() => {
+    for (const [k, v] of Object.entries(PERIODS)) {
+      if (v.from === from && v.to === to) return k as PeriodPreset;
+    }
+    return 'custom';
+  }, [from, to]);
+
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setSearchParams(next, { replace: false });
+  };
+
+  const applyPreset = (p: PeriodPreset) => {
+    if (p === 'custom') return;
+    const next = new URLSearchParams(searchParams);
+    next.set('from', PERIODS[p].from);
+    next.set('to', PERIODS[p].to);
+    setSearchParams(next);
+  };
 
   const { data: projects = [] } = useQuery({
     queryKey: ['projects', companyId],
@@ -61,33 +95,50 @@ export function ReportViewerPage() {
   );
 
   const reportQuery = useQuery({
-    queryKey: ['report', companyId, reportKey, period, projectId, siteId],
+    queryKey: ['report', companyId, reportKey, from, to, projectId, siteId],
     queryFn: () =>
       generateReport(reportKey, {
         companyId: companyId || 'comp-mlima',
-        period,
+        from,
+        to,
         projectId: projectId || undefined,
         siteId: siteId || undefined,
       }),
     enabled: !!companyId,
   });
 
-  const queueExportMutation = useMutation({
-    mutationFn: (format: 'xlsx' | 'pdf' | 'csv') =>
-      createExportJob(
-        companyId || 'comp-mlima',
-        `${reportQuery.data?.title ?? reportKey} — ${PERIOD_LABELS[period]}`,
-        format,
-        reportKey
-      ),
-    onSuccess: (job) => {
-      pushToast({
-        title: 'Export queued',
-        message: `${job.title} (${job.format.toUpperCase()}) is ready in Exports.`,
-        variant: 'success',
-      });
-    },
+  const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
+
+  const exportParams = () => ({
+    from,
+    to,
+    asOf: to,
+    projectId: projectId || undefined,
+    siteId: siteId || undefined,
   });
+
+  const handleExport = async (format: 'xlsx' | 'pdf') => {
+    if (exporting) return;
+    setExporting(format);
+    try {
+      await runExportAndDownload(
+        { type: exportTypeForReport(reportKey), format, params: exportParams() },
+        {
+          onPreparing: () =>
+            pushToast({ title: 'Preparing your file', message: 'The export is being generated — this can take a moment.', variant: 'info' }),
+        },
+      );
+      pushToast({ title: 'Export ready', message: 'Your file download has started.', variant: 'success' });
+    } catch (err) {
+      pushToast({
+        title: 'Export failed',
+        message: err instanceof Error ? err.message : 'Unable to generate the export.',
+        variant: 'error',
+      });
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const report = reportQuery.data;
 
@@ -122,13 +173,17 @@ export function ReportViewerPage() {
       ]);
     }
 
-    downloadCsv(`${report.key}-${period}-${TODAY_ISO}.csv`, headers, csvRows);
+    downloadCsv(`${report.key}-${from}_${to}-${TODAY_ISO}.csv`, headers, csvRows);
     pushToast({ title: 'CSV downloaded', variant: 'success' });
   };
 
   const handlePrint = () => {
     window.print();
   };
+
+  const periodLabel = preset === 'custom'
+    ? `${formatDate(from)} – ${formatDate(to)}`
+    : PERIODS[preset as Exclude<PeriodPreset, 'custom'>].label;
 
   return (
     <div>
@@ -150,12 +205,21 @@ export function ReportViewerPage() {
             </button>
             <button
               type="button"
-              disabled={!report || queueExportMutation.isPending}
-              onClick={() => queueExportMutation.mutate('xlsx')}
+              disabled={!report || exporting !== null}
+              onClick={() => handleExport('xlsx')}
               className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px] disabled:opacity-50"
             >
               <FileSpreadsheet className="w-4 h-4 text-[#0E9F8E]" />
-              <span>Export Excel</span>
+              <span>{exporting === 'xlsx' ? 'Preparing…' : 'Export Excel'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={!report || exporting !== null}
+              onClick={() => handleExport('pdf')}
+              className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px] disabled:opacity-50"
+            >
+              <FileText className="w-4 h-4 text-[#B91C1C]" />
+              <span>{exporting === 'pdf' ? 'Preparing…' : 'Export PDF'}</span>
             </button>
           </div>
         }
@@ -181,7 +245,7 @@ export function ReportViewerPage() {
             <select
               id="report-switcher"
               value={reportKey}
-              onChange={(e) => navigate(`/reports/${e.target.value}`)}
+              onChange={(e) => navigate(`/reports/${e.target.value}${window.location.search}`)}
               className="h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px] text-[#0F172A] focus:border-[#1E5AA8] focus:outline-none font-medium"
             >
               {REPORT_KEYS.map((r) => (
@@ -198,14 +262,44 @@ export function ReportViewerPage() {
             </label>
             <select
               id="report-period"
-              value={period}
-              onChange={(e) => setPeriod(e.target.value as ReportFilter['period'])}
+              value={preset}
+              onChange={(e) => applyPreset(e.target.value as PeriodPreset)}
               className="h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px] text-[#0F172A] focus:border-[#1E5AA8] focus:outline-none"
             >
-              <option value="this_month">This Month (Dec 2026)</option>
+              <option value="this_month">This Month</option>
               <option value="q4_2026">Q4 2026</option>
               <option value="ytd_2026">Year to Date 2026</option>
+              <option value="custom" disabled>
+                Custom range
+              </option>
             </select>
+          </div>
+
+          <div>
+            <label htmlFor="report-from" className="sr-only">
+              From date
+            </label>
+            <input
+              id="report-from"
+              type="date"
+              aria-label="From date"
+              value={from}
+              onChange={(e) => setParam('from', e.target.value)}
+              className="h-9 px-2.5 text-sm tabular-nums bg-white border border-[#E2E8F0] rounded-[6px] text-[#0F172A] focus:border-[#1E5AA8] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label htmlFor="report-to" className="sr-only">
+              To date
+            </label>
+            <input
+              id="report-to"
+              type="date"
+              aria-label="To date"
+              value={to}
+              onChange={(e) => setParam('to', e.target.value)}
+              className="h-9 px-2.5 text-sm tabular-nums bg-white border border-[#E2E8F0] rounded-[6px] text-[#0F172A] focus:border-[#1E5AA8] focus:outline-none"
+            />
           </div>
 
           <div>
@@ -216,8 +310,8 @@ export function ReportViewerPage() {
               id="report-project"
               value={projectId}
               onChange={(e) => {
-                setProjectId(e.target.value);
-                setSiteId('');
+                setParam('projectId', e.target.value);
+                setParam('siteId', '');
               }}
               className="h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px] text-[#0F172A] focus:border-[#1E5AA8] focus:outline-none"
             >
@@ -238,7 +332,7 @@ export function ReportViewerPage() {
               id="report-site"
               disabled={!selectedProject || selectedProject.sites.length === 0}
               value={siteId}
-              onChange={(e) => setSiteId(e.target.value)}
+              onChange={(e) => setParam('siteId', e.target.value)}
               className="h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px] text-[#0F172A] focus:border-[#1E5AA8] focus:outline-none disabled:bg-slate-50 disabled:text-[#64748B]"
             >
               <option value="">All Sites</option>
@@ -278,7 +372,7 @@ export function ReportViewerPage() {
             <div>
               <h2 className="text-base font-semibold text-[#0F172A]">{report.title}</h2>
               <p className="text-xs text-[#64748B] mt-0.5">
-                Period: {PERIOD_LABELS[period]}
+                Period: {periodLabel}
                 {selectedProject ? ` · Project: ${selectedProject.name}` : ' · All Projects'}
                 {siteId && selectedProject
                   ? ` · Site: ${selectedProject.sites.find((s) => s.id === siteId)?.name ?? ''}`

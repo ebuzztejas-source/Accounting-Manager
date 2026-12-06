@@ -6,7 +6,7 @@ import { warnIfStatutoryRatesStale } from './src/modules/payroll/rates-check.js'
 import { startExportWorker, stopExportWorker } from './src/jobs/worker.js';
 
 validateEnv();
-requireDatabaseUrl();
+requireDatabaseUrl(env.nodeEnv === 'test');
 await warnIfStatutoryRatesStale();
 startExportWorker();
 

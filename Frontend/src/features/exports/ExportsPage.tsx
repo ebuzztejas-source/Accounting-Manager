@@ -1,8 +1,20 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Plus, RefreshCw } from 'lucide-react';
-import { createExportJob, listExports, retryExportJob } from '../../api/exports';
+import {
+  createExportJob,
+  exportTypeForReport,
+  listExports,
+  listLocalExportJobs,
+  recordLocalExportJob,
+  retryExportJob,
+  runExportAndDownload,
+  triggerDownload,
+  updateLocalExportJob,
+  type LocalExportJob,
+} from '../../api/exports';
 import { generateReport, type ReportKey } from '../../api/reports';
+import { isModuleMocked } from '../../api/client';
 import type { ExportJob } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
@@ -24,10 +36,14 @@ const REPORT_TYPES: Array<{ value: ReportKey; label: string }> = [
   { value: 'cash-position', label: 'Cash Position' },
 ];
 
+const PERIOD_FROM = `${TODAY_ISO.slice(0, 7)}-01`;
+
 export function ExportsPage() {
   const { companyId } = useAuth();
   const { pushToast } = useToast();
   const qc = useQueryClient();
+  const cid = companyId || 'comp-mlima';
+  const realExports = !isModuleMocked('exports');
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [reportType, setReportType] = useState<ReportKey>('profit-and-loss');
@@ -35,44 +51,128 @@ export function ExportsPage() {
   const [customTitle, setCustomTitle] = useState('');
 
   const { data: exportsList = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['exports', companyId],
-    queryFn: () => listExports(companyId || 'comp-mlima'),
+    queryKey: ['exports', cid, realExports],
+    queryFn: async () => {
+      if (realExports) return listLocalExportJobs(cid);
+      return listExports(cid);
+    },
     enabled: !!companyId,
   });
 
   const retryMutation = useMutation({
-    mutationFn: (id: string) => retryExportJob(id),
-    onSuccess: (job) => {
-      qc.invalidateQueries({ queryKey: ['exports', companyId] });
-      pushToast({ title: 'Export regenerated', message: `${job.title} is ready to download.`, variant: 'success' });
+    mutationFn: async (job: ExportJob) => {
+      if (realExports) {
+        const local = job as LocalExportJob;
+        if (!local.type || !local.params) throw new Error('This export cannot be retried.');
+        return runExportAndDownload(
+          { type: local.type, format: local.format === 'pdf' ? 'pdf' : 'xlsx', params: local.params },
+          {
+            onUpdate: (j) =>
+              updateLocalExportJob(cid, job.id, {
+                status: j.status === 'done' ? 'done' : j.status === 'failed' ? 'failed' : 'running',
+                errorMessage: j.error ?? undefined,
+              }),
+          },
+        );
+      }
+      return retryExportJob(job.id);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['exports', cid] });
+      pushToast({ title: 'Export regenerated', message: 'The file is ready to download.', variant: 'success' });
+    },
+    onError: (err) => {
+      pushToast({
+        title: 'Export failed',
+        message: err instanceof Error ? err.message : 'Unable to regenerate export.',
+        variant: 'error',
+      });
     },
   });
 
   const createMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const label = REPORT_TYPES.find((r) => r.value === reportType)?.label ?? reportType;
-      return createExportJob(
-        companyId || 'comp-mlima',
-        customTitle.trim() || `${label} (${TODAY_ISO})`,
-        format,
-        reportType
-      );
+      const title = customTitle.trim() || `${label} (${TODAY_ISO})`;
+      if (realExports) {
+        const type = exportTypeForReport(reportType);
+        const params = { from: PERIOD_FROM, to: TODAY_ISO, asOf: TODAY_ISO };
+        const jobId = `expj-${Date.now()}`;
+        const local: LocalExportJob = {
+          id: jobId,
+          companyId: cid,
+          title,
+          format: format === 'pdf' ? 'pdf' : 'xlsx',
+          reportType,
+          type,
+          params,
+          createdAt: new Date().toISOString(),
+          createdBy: 'Current User',
+          status: 'queued',
+          progress: 0,
+        };
+        recordLocalExportJob(cid, local);
+        try {
+          const result = await runExportAndDownload(
+            { type, format: format === 'pdf' ? 'pdf' : 'xlsx', params },
+            {
+              onPreparing: () =>
+                pushToast({ title: 'Preparing your file', message: 'The export is being generated.', variant: 'info' }),
+              onUpdate: (j) =>
+                updateLocalExportJob(cid, jobId, {
+                  status: j.status === 'done' ? 'done' : j.status === 'failed' ? 'failed' : 'running',
+                  errorMessage: j.error ?? undefined,
+                }),
+            },
+          );
+          updateLocalExportJob(cid, jobId, {
+            status: 'done',
+            progress: 100,
+            downloadUrl: 'downloadUrl' in result ? result.downloadUrl : undefined,
+          });
+        } catch (err) {
+          updateLocalExportJob(cid, jobId, {
+            status: 'failed',
+            errorMessage: err instanceof Error ? err.message : 'Export failed',
+          });
+          throw err;
+        }
+        return local;
+      }
+      return createExportJob(cid, title, format, reportType);
     },
-    onSuccess: (job) => {
-      qc.invalidateQueries({ queryKey: ['exports', companyId] });
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['exports', cid] });
       setDrawerOpen(false);
       setCustomTitle('');
-      pushToast({ title: 'Export ready', message: `${job.title} generated.`, variant: 'success' });
+      pushToast({ title: 'Export ready', message: 'Your file download has started.', variant: 'success' });
+    },
+    onError: (err) => {
+      pushToast({
+        title: 'Export failed',
+        message: err instanceof Error ? err.message : 'Unable to generate export.',
+        variant: 'error',
+      });
     },
   });
 
   const handleDownloadJob = async (job: ExportJob) => {
+    const local = job as LocalExportJob;
+    if (realExports && local.downloadUrl) {
+      triggerDownload(local.downloadUrl, `${job.title}.xlsx`);
+      return;
+    }
+    if (realExports) {
+      pushToast({ title: 'Download unavailable', message: 'This export has no stored download link — retry it instead.', variant: 'error' });
+      return;
+    }
     const key: ReportKey = REPORT_TYPES.some((r) => r.value === job.reportType)
       ? (job.reportType as ReportKey)
       : 'profit-and-loss';
     const report = await generateReport(key, {
-      companyId: companyId || 'comp-mlima',
-      period: 'this_month',
+      companyId: cid,
+      from: PERIOD_FROM,
+      to: TODAY_ISO,
     });
     const headers = report.columns.map((c) => c.header);
     const numValueCols = report.columns.length - 1;
@@ -199,7 +299,7 @@ export function ExportsPage() {
               <button
                 type="button"
                 disabled={retryMutation.isPending}
-                onClick={() => retryMutation.mutate(job.id)}
+                onClick={() => retryMutation.mutate(job)}
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#B45309] bg-[#FEF3C7] hover:bg-amber-200 rounded-[6px]"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -246,8 +346,11 @@ export function ExportsPage() {
               className="w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
             >
               <option value="xlsx">Excel (.xlsx)</option>
-              <option value="csv">CSV (.csv)</option>
-              <option value="pdf">PDF Document (.pdf)</option>
+              {realExports ? (
+                <option value="pdf">PDF Document (.pdf)</option>
+              ) : (
+                <option value="csv">CSV (.csv)</option>
+              )}
             </select>
           </div>
 

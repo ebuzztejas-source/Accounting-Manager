@@ -1,4 +1,5 @@
 import { apiRequest } from './client';
+import { taxRateViewToTaxRate, type BackendTaxRateView } from './mappers';
 import { assertPermission, mockDelay, throwNotFound } from './mock/helpers';
 import { mockDb } from './mock/store';
 import type { TaxRate, UserProfile, UserRole } from './types';
@@ -6,7 +7,7 @@ import type { TaxRate, UserProfile, UserRole } from './types';
 export async function listUsers(): Promise<UserProfile[]> {
   const res = await apiRequest<UserProfile[]>({
     method: 'GET',
-    url: '/api/v1/settings/users',
+    url: '/api/v1/users',
     mockHandler: async () => {
       await mockDelay();
       return { data: mockDb.users };
@@ -18,7 +19,7 @@ export async function listUsers(): Promise<UserProfile[]> {
 export async function inviteUser(name: string, email: string, role: UserRole): Promise<UserProfile> {
   const res = await apiRequest<UserProfile>({
     method: 'POST',
-    url: '/api/v1/settings/users',
+    url: '/api/v1/users',
     body: { name, email, role },
     mockHandler: async ({ role: actorRole, requestId }) => {
       await mockDelay();
@@ -41,7 +42,7 @@ export async function inviteUser(name: string, email: string, role: UserRole): P
 export async function updateUser(id: string, patch: Partial<Pick<UserProfile, 'role' | 'active'>>): Promise<UserProfile> {
   const res = await apiRequest<UserProfile>({
     method: 'PATCH',
-    url: `/api/v1/settings/users/${id}`,
+    url: `/api/v1/users/${id}`,
     body: patch,
     mockHandler: async ({ role: actorRole, requestId }) => {
       await mockDelay();
@@ -58,7 +59,8 @@ export async function updateUser(id: string, patch: Partial<Pick<UserProfile, 'r
 export async function listTaxRates(): Promise<TaxRate[]> {
   const res = await apiRequest<TaxRate[]>({
     method: 'GET',
-    url: '/api/v1/settings/tax-rates',
+    url: '/api/v1/tax-rates',
+    mapResponse: (data) => (data as BackendTaxRateView[]).map(taxRateViewToTaxRate),
     mockHandler: async () => {
       await mockDelay();
       return { data: mockDb.taxRates };
@@ -68,10 +70,12 @@ export async function listTaxRates(): Promise<TaxRate[]> {
 }
 
 export async function saveTaxRate(payload: Omit<TaxRate, 'id'> & { id?: string }): Promise<TaxRate> {
-  const res = await apiRequest<TaxRate>({
-    method: payload.id ? 'PUT' : 'POST',
-    url: payload.id ? `/api/v1/settings/tax-rates/${payload.id}` : '/api/v1/settings/tax-rates',
+  const res = await apiRequest<TaxRate, Omit<TaxRate, 'id'> & { id?: string }>({
+    method: payload.id ? 'PATCH' : 'POST',
+    url: payload.id ? `/api/v1/tax-rates/${payload.id}` : '/api/v1/tax-rates',
     body: payload,
+    mapRequest: (b) => ({ name: b.name, rate: b.rate, isDefault: b.isDefault }),
+    mapResponse: (data) => taxRateViewToTaxRate(data as BackendTaxRateView),
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
       assertPermission(role, 'manage_settings', requestId);

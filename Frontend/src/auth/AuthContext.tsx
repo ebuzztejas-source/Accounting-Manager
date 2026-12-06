@@ -3,11 +3,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { UserRole } from '../api/types';
 import { can, type Permission } from './permissions';
 import {
+  AuthApiError,
   changePassword as apiChangePassword,
   fetchMeGet,
   login as apiLogin,
   logoutSession,
-  refreshSession,
+  refreshAuthSession,
   setSessionExpiredHandler,
 } from '../api/auth';
 import { clearSession, getAccessToken, getRefreshToken, hasSession, setSessionTokens } from './session';
@@ -149,10 +150,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false);
       return;
     }
-    refreshSession(refreshToken)
-      .then(async (res) => {
-        setSessionTokens(res.accessToken, res.refreshToken);
-        applyAuthPayload(res);
+    // Prefer /auth/me with the persisted access token: it does not rotate the
+    // refresh token, so a reload can never strand a rotated token. Only fall
+    // back to the single-flight refresh when the access token is missing or
+    // expired — parallel refreshes would revoke each other.
+    const storedAccess = getAccessToken();
+    const restore = storedAccess
+      ? fetchMeGet(storedAccess)
+          .then((me) => ({ user: me.user, companies: me.companies }))
+          .catch((err: unknown) => {
+            if (err instanceof AuthApiError && err.status === 401) return refreshAuthSession();
+            throw err;
+          })
+      : refreshAuthSession();
+    restore
+      .then((res) => {
+        if (res) {
+          applyAuthPayload(res);
+        } else {
+          clearSession();
+          setIsAuthenticated(false);
+        }
       })
       .catch(() => {
         clearSession();

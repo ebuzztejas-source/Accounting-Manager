@@ -2,7 +2,15 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileSpreadsheet, Upload } from 'lucide-react';
-import { importBankStatementLines, listBankAccounts } from '../../api/banking';
+import {
+  createReconciliation,
+  importBankStatementCsv,
+  importBankStatementLines,
+  listBankAccounts,
+  previewBankStatementCsv,
+  type StatementPreviewResult,
+} from '../../api/banking';
+import { isModuleMocked } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { PageHeader } from '../../components/PageHeader';
@@ -25,6 +33,12 @@ export function ImportStatementPage() {
   const [step, setStep] = useState<'upload' | 'map' | 'confirm'>('upload');
   const [bankAccountId, setBankAccountId] = useState('');
   const [csvText, setCsvText] = useState('');
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<StatementPreviewResult | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  // Real backend flow: CSV file → /bank/statements/preview → /bank/statements → reconciliation.
+  // Mock flow keeps the parsed-lines import.
+  const realBankFlow = !isModuleMocked('bank');
   const [headers, setHeaders] = useState<string[]>([]);
   const [rawRows, setRawRows] = useState<string[][]>([]);
 
@@ -48,13 +62,28 @@ export function ImportStatementPage() {
     }
   }, [banks, bankAccountId]);
 
-  const loadCsvContent = (text: string) => {
+  const loadCsvContent = (text: string, file: File | null = null) => {
     const parsed = parseCsv(text);
     setCsvText(text);
+    setCsvFile(file);
     setHeaders(parsed.headers);
     setRawRows(parsed.rows);
     if (parsed.headers.length >= 4) {
       setStep('map');
+      if (realBankFlow) void runServerPreview(file ?? new File([text], 'statement.csv', { type: 'text/csv' }));
+    }
+  };
+
+  const runServerPreview = async (file: File | Blob) => {
+    setPreviewLoading(true);
+    setError(null);
+    try {
+      setPreview(await previewBankStatementCsv(file));
+    } catch (err) {
+      setPreview(null);
+      setError(err);
+    } finally {
+      setPreviewLoading(false);
     }
   };
 
@@ -75,6 +104,34 @@ export function ImportStatementPage() {
     setSaving(true);
     setError(null);
     try {
+      if (realBankFlow) {
+        const file = csvFile ?? new File([csvText], 'statement.csv', { type: 'text/csv' });
+        const result = await importBankStatementCsv(file, {
+          bankAccountId,
+          fileName: file.name,
+          mapping: {
+            date: dateCol,
+            description: descCol,
+            reference: refCol,
+            debit: debitCol,
+            credit: creditCol,
+          },
+        });
+        const rec = await createReconciliation({
+          bankAccountId,
+          statementId: result.statement.id,
+          asOfDate: result.statement.periodEnd,
+          statementBalance: result.statement.closingBalance,
+        });
+        await qc.invalidateQueries({ queryKey: ['reconciliations'] });
+        pushToast({
+          title: 'Statement imported',
+          message: `${result.imported} imported · ${result.skippedDuplicates} duplicates skipped · ${result.failedRows} bad rows`,
+          variant: result.failedRows > 0 ? 'warning' : 'success',
+        });
+        navigate(`/banking/reconcile/${rec.id}`);
+        return;
+      }
       const session = await importBankStatementLines(companyId, bankAccountId, mappedLines);
       await qc.invalidateQueries({ queryKey: ['reconciliations'] });
       pushToast({
@@ -141,7 +198,7 @@ export function ImportStatementPage() {
                 if (!file) return;
                 const reader = new FileReader();
                 reader.onload = () => {
-                  if (typeof reader.result === 'string') loadCsvContent(reader.result);
+                  if (typeof reader.result === 'string') loadCsvContent(reader.result, file);
                 };
                 reader.readAsText(file);
               }}
@@ -188,6 +245,24 @@ export function ImportStatementPage() {
 
       {step === 'map' && (
         <div className="space-y-4">
+          {realBankFlow && (
+            <div className="card-surface p-3 text-xs">
+              {previewLoading ? (
+                <span className="text-[#64748B]">Checking file with server preview…</span>
+              ) : preview ? (
+                <span className={preview.errors.length > 0 ? 'text-[#B45309]' : 'text-[#15803D]'}>
+                  Server preview: {preview.totalRows} rows
+                  {preview.errors.length > 0 &&
+                    ` · ${preview.errors.length} row(s) failed: ${preview.errors
+                      .slice(0, 3)
+                      .map((er) => `row ${er.rowNumber}`)
+                      .join(', ')}${preview.errors.length > 3 ? '…' : ''}`}
+                </span>
+              ) : (
+                <span className="text-[#64748B]">Server preview unavailable — import will validate on upload.</span>
+              )}
+            </div>
+          )}
           <div className="card-surface p-4 grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[
               { label: 'Date Column', val: dateCol, set: setDateCol },

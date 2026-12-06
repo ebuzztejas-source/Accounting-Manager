@@ -165,7 +165,7 @@ export function UsersRolesPage() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         title="Invite Team Member"
-        subtitle="Grant role-based access to TAS Accounting"
+        subtitle="Grant role-based access to Accounting Manager"
       >
         <form onSubmit={handleSubmit((vals) => inviteMutation.mutate(vals))} className="space-y-4">
           <div>

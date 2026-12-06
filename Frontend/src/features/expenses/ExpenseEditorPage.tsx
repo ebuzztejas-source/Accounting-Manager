@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CreditCard, Printer } from 'lucide-react';
 import { getExpense, saveExpense, transitionExpenseStatus } from '../../api/expenses';
@@ -19,13 +19,14 @@ import { StatusChip } from '../../components/StatusChip';
 import { Stepper } from '../../components/Stepper';
 import { useToast } from '../../components/Toast';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
+import { useDeferredNavigate } from '../../components/useDeferredNavigate';
 import { TODAY_ISO } from '../../lib/dates';
 import { formatTZS, mulMoney, sumMoney } from '../../lib/money';
 
 export function ExpenseEditorPage() {
   const { id } = useParams();
   const isNew = !id || id === 'new';
-  const navigate = useNavigate();
+  const deferredNavigate = useDeferredNavigate();
   const qc = useQueryClient();
   const { companyId, can } = useAuth();
   const { pushToast } = useToast();
@@ -106,7 +107,7 @@ export function ExpenseEditorPage() {
       await qc.invalidateQueries({ queryKey: ['expenses'] });
       await qc.invalidateQueries({ queryKey: ['expense', saved.id] });
       pushToast({ title: 'Expense saved', message: saved.number, variant: 'success' });
-      if (isNew) navigate(`/expenses/${saved.id}`, { replace: true });
+      if (isNew) deferredNavigate(`/expenses/${saved.id}`, { replace: true });
     } catch (err) {
       setFormError(err);
     } finally {

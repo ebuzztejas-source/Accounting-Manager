@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit2, Plus } from 'lucide-react';
-import { listAccounts, saveAccount } from '../../api/accounting';
+import { Edit2, Plus, Trash2 } from 'lucide-react';
+import { deleteAccount, listAccounts, saveAccount } from '../../api/accounting';
 import type { Account, AccountType } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { Drawer } from '../../components/Drawer';
@@ -35,9 +35,10 @@ export function ChartOfAccountsPage() {
   const [subType, setSubType] = useState('Operating Expense');
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const { data: accounts = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['accounts', companyId],
+    queryKey: [companyId, 'accounts'],
     queryFn: () => listAccounts(companyId || 'comp-mlima'),
     enabled: !!companyId,
   });
@@ -71,11 +72,30 @@ export function ChartOfAccountsPage() {
         subType: subType.trim(),
         active,
       });
-      await qc.invalidateQueries({ queryKey: ['accounts'] });
+      await qc.invalidateQueries({ queryKey: [companyId, 'accounts'] });
       setDrawerOpen(false);
       pushToast({ title: editing ? 'Account updated' : 'Account created', variant: 'success' });
+    } catch (err) {
+      pushToast({ title: 'Save failed', message: err instanceof Error ? err.message : 'Error', variant: 'error' });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async (acc: Account) => {
+    setDeletingId(acc.id);
+    try {
+      await deleteAccount(acc.id);
+      await qc.invalidateQueries({ queryKey: [companyId, 'accounts'] });
+      pushToast({ title: 'Account deleted', message: acc.name, variant: 'success' });
+    } catch (err) {
+      pushToast({
+        title: 'Cannot delete account',
+        message: err instanceof Error ? err.message : 'Error',
+        variant: 'error',
+      });
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -85,7 +105,7 @@ export function ChartOfAccountsPage() {
         title="Chart of Accounts"
         subtitle="General ledger account tree grouped by financial statement classification"
         primaryAction={
-          can('edit_journal') ? (
+          can('manage_settings') ? (
             <button
               type="button"
               onClick={() => openDrawer()}
@@ -120,16 +140,32 @@ export function ChartOfAccountsPage() {
                       <td className="px-3 py-2 text-right w-44">
                         <MoneyCell amount={acc.balance} className="font-medium" />
                       </td>
-                      <td className="px-4 py-2 text-right w-20">
-                        {can('edit_journal') && (
-                          <button
-                            type="button"
-                            onClick={() => openDrawer(acc)}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-[#1E5AA8] hover:underline"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                            Edit
-                          </button>
+                      <td className="px-4 py-2 text-right w-28">
+                        {can('manage_settings') && (
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openDrawer(acc)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-[#1E5AA8] hover:underline"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(acc.system) || deletingId === acc.id}
+                              title={
+                                acc.system
+                                  ? 'System accounts cannot be deleted'
+                                  : 'Delete account (fails if ledger lines exist — deactivate instead)'
+                              }
+                              aria-label={`Delete account ${acc.code} ${acc.name}`}
+                              onClick={() => void handleDelete(acc)}
+                              className="inline-flex items-center text-xs font-medium text-[#B91C1C] hover:underline disabled:text-[#94A3B8] disabled:no-underline disabled:cursor-not-allowed"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>

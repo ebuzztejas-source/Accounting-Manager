@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { listBankAccounts } from '../../api/banking';
 import { listInvoices, recordPaymentReceived } from '../../api/sales';
@@ -14,12 +14,13 @@ import { MoneyInput } from '../../components/MoneyInput';
 import { PageHeader } from '../../components/PageHeader';
 import { useToast } from '../../components/Toast';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
+import { useDeferredNavigate } from '../../components/useDeferredNavigate';
 import { formatDate, TODAY_ISO } from '../../lib/dates';
 import { cmpMoney, formatTZS, minMoney, subMoney, sumMoney } from '../../lib/money';
 
 export function PaymentReceivedFormPage() {
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
+  const deferredNavigate = useDeferredNavigate();
   const qc = useQueryClient();
   const { companyId } = useAuth();
   const { pushToast } = useToast();
@@ -119,7 +120,8 @@ export function PaymentReceivedFormPage() {
         clientId,
         clientName: clientName || openInvoices[0]?.clientName || 'Client',
         date,
-        bankAccountId,
+        // backend payments.account_id references the GL accounts row, not bank_accounts
+        bankAccountId: bank?.glAccountId ?? bankAccountId,
         bankAccountName: bank?.name ?? 'Bank',
         method,
         reference: reference || `TISS-${Date.now().toString().slice(-5)}`,
@@ -133,7 +135,7 @@ export function PaymentReceivedFormPage() {
       await qc.invalidateQueries({ queryKey: ['invoices'] });
       await qc.invalidateQueries({ queryKey: ['dashboard'] });
       pushToast({ title: 'Payment recorded', message: saved.number, variant: 'success' });
-      navigate('/sales/payments');
+      deferredNavigate('/sales/payments');
     } catch (err) {
       setFormError(err);
     } finally {

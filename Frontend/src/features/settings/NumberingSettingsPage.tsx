@@ -18,7 +18,7 @@ export function NumberingSettingsPage() {
   const canManage = can('manage_settings');
 
   const { data: company, isLoading, error, refetch } = useQuery({
-    queryKey: ['company', companyId],
+    queryKey: [companyId, 'company'],
     queryFn: () => getActiveCompany(companyId || 'comp-mlima'),
     enabled: !!companyId,
   });
@@ -35,7 +35,7 @@ export function NumberingSettingsPage() {
     mutationFn: (numbering: NumberingSettings) =>
       updateCompanySettings(companyId || 'comp-mlima', { numbering }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['company', companyId] });
+      qc.invalidateQueries({ queryKey: [companyId, 'company'] });
       pushToast({ title: 'Numbering & terms saved', variant: 'success' });
     },
     onError: (err) => {

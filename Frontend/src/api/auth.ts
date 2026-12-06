@@ -114,33 +114,46 @@ export function changePassword(currentPassword: string, newPassword: string, acc
 
 // ---- single-flight refresh ----
 
-let refreshPromise: Promise<string | null> | null = null;
+let authRefreshPromise: Promise<AuthResponse | null> | null = null;
 let onSessionExpired: (() => void) | null = null;
 
 export function setSessionExpiredHandler(handler: (() => void) | null): void {
   onSessionExpired = handler;
 }
 
+/**
+ * Single-flight session refresh returning the full auth payload.
+ * Refresh tokens rotate single-use, so every caller (bootstrap, 401 retry)
+ * must share one in-flight request — parallel refreshes would revoke each
+ * other and log the user out.
+ */
+export function refreshAuthSession(): Promise<AuthResponse | null> {
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) return Promise.resolve(null);
+  authRefreshPromise ??= refreshSession(refreshToken)
+    .then((res) => {
+      setSessionTokens(res.accessToken, res.refreshToken);
+      return res;
+    })
+    .catch(() => null)
+    .finally(() => {
+      authRefreshPromise = null;
+    });
+  return authRefreshPromise;
+}
+
 /** Called by apiRequest on a 401. Returns a fresh access token or null. */
 export async function ensureFreshAccessToken(): Promise<string | null> {
-  const refreshToken = getRefreshToken();
-  if (!refreshToken) {
+  if (!getRefreshToken()) {
     clearSession();
     onSessionExpired?.();
     return null;
   }
-  refreshPromise ??= refreshSession(refreshToken)
-    .then((res) => {
-      setSessionTokens(res.accessToken, res.refreshToken);
-      return res.accessToken;
-    })
-    .catch(() => {
-      clearSession();
-      onSessionExpired?.();
-      return null;
-    })
-    .finally(() => {
-      refreshPromise = null;
-    });
-  return refreshPromise;
+  const res = await refreshAuthSession();
+  if (!res) {
+    clearSession();
+    onSessionExpired?.();
+    return null;
+  }
+  return res.accessToken;
 }

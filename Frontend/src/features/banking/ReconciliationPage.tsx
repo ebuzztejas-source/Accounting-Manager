@@ -8,6 +8,7 @@ import {
   getReconciliation,
   listReconciliations,
   matchReconciliationLines,
+  unmatchReconciliationItem,
 } from '../../api/banking';
 import { useAuth } from '../../auth/AuthContext';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -20,6 +21,7 @@ import { PrintLetterhead } from '../../components/PrintLetterhead';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusChip } from '../../components/StatusChip';
 import { useToast } from '../../components/Toast';
+import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
 import { formatDate } from '../../lib/dates';
 import { addMoney, cmpMoney, formatTZS, isZeroMoney, subMoney, sumMoney } from '../../lib/money';
 
@@ -55,17 +57,24 @@ export function ReconciliationPage() {
     return sumMoney(session.statementLines.filter((l) => l.cleared).map((l) => l.amount));
   }, [session]);
 
-  const clearedBalance = useMemo(() => {
+  const computedClearedBalance = useMemo(() => {
     if (!session) return '0.00';
     return addMoney(session.openingClearedBalance, clearedSum);
   }, [session, clearedSum]);
 
-  const difference = useMemo(() => {
+  const computedDifference = useMemo(() => {
     if (!session) return '0.00';
-    return subMoney(session.statementEndingBalance, clearedBalance);
-  }, [session, clearedBalance]);
+    return subMoney(session.statementEndingBalance, computedClearedBalance);
+  }, [session, computedClearedBalance]);
 
-  const isBalanced = isZeroMoney(difference);
+  // Real backend returns the authoritative cleared balance + difference in the
+  // reconciliation summary — display those, never recompute in the browser.
+  const clearedBalance = session?.apiClearedBalance ?? computedClearedBalance;
+  const difference = session?.apiDifference ?? computedDifference;
+
+  const isBalanced = session?.apiDifference !== undefined
+    ? session.apiDifference === '0.00'
+    : isZeroMoney(difference);
 
   const handleMatchSelected = async () => {
     if (!session || !selectedStatementId || !selectedLedgerId) return;
@@ -118,6 +127,21 @@ export function ReconciliationPage() {
     }
   };
 
+  const handleUnmatch = async (reconItemId: string) => {
+    if (!session || !reconItemId) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await unmatchReconciliationItem(session.id, reconItemId);
+      await qc.invalidateQueries({ queryKey: ['reconciliation', id] });
+      pushToast({ title: 'Match removed', variant: 'info' });
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleComplete = async () => {
     if (!session) return;
     setBusy(true);
@@ -141,9 +165,11 @@ export function ReconciliationPage() {
 
   const unclearedStatement = session.statementLines.filter((s) => !s.cleared);
   const unclearedLedger = session.ledgerTransactions.filter((l) => !l.cleared);
+  const matchedLedger = session.ledgerTransactions.filter((l) => l.cleared && l.reconItemId);
 
   return (
     <div className="print-container">
+      <UnsavedChangesGuard isDirty={session.status === 'in_progress'} />
       <PrintLetterhead documentTitle={`BANK RECONCILIATION REPORT — ${session.bankAccountName}`} />
       <PageHeader
         title={`Bank Reconciliation — ${session.bankAccountName}`}
@@ -336,6 +362,38 @@ export function ReconciliationPage() {
               </div>
             </div>
           </div>
+
+          {matchedLedger.length > 0 && (
+            <div className="card-surface overflow-hidden mb-6">
+              <div className="px-4 py-2.5 bg-slate-50 border-b border-[#E2E8F0] flex justify-between items-center">
+                <h2 className="text-sm font-semibold text-[#0F172A]">Matched Items</h2>
+                <span className="text-xs text-[#64748B] tabular-nums">{matchedLedger.length} matched</span>
+              </div>
+              <div className="divide-y divide-[#E2E8F0]">
+                {matchedLedger.map((tx) => (
+                  <div key={`${tx.id}-${tx.reconItemId}`} className="px-4 py-2 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs tabular-nums text-[#64748B]">{formatDate(tx.date)} · {tx.reference}</div>
+                      <div className="text-sm text-[#0F172A] truncate">{tx.description}</div>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <MoneyCell amount={tx.amount} className="font-medium text-sm" />
+                      {session.status === 'in_progress' && can('reconcile_bank') && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleUnmatch(tx.reconItemId!)}
+                          className="text-xs font-medium text-[#B45309] hover:underline"
+                        >
+                          Unmatch
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
 

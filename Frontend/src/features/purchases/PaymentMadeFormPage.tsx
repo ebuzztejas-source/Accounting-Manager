@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { listBankAccounts } from '../../api/banking';
 import { listBills, recordPaymentMade } from '../../api/purchases';
@@ -14,12 +14,13 @@ import { MoneyInput } from '../../components/MoneyInput';
 import { PageHeader } from '../../components/PageHeader';
 import { useToast } from '../../components/Toast';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
+import { useDeferredNavigate } from '../../components/useDeferredNavigate';
 import { formatDate, TODAY_ISO } from '../../lib/dates';
 import { cmpMoney, formatTZS, minMoney, subMoney, sumMoney } from '../../lib/money';
 
 export function PaymentMadeFormPage() {
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
+  const deferredNavigate = useDeferredNavigate();
   const qc = useQueryClient();
   const { companyId } = useAuth();
   const { pushToast } = useToast();
@@ -116,7 +117,8 @@ export function PaymentMadeFormPage() {
         supplierId,
         supplierName: supplierName || openBills[0]?.supplierName || 'Supplier',
         date,
-        bankAccountId,
+        // backend payments.account_id references the GL accounts row, not bank_accounts
+        bankAccountId: bank?.glAccountId ?? bankAccountId,
         bankAccountName: bank?.name ?? 'Bank',
         method,
         reference: reference || `EFT-${Date.now().toString().slice(-5)}`,
@@ -130,7 +132,7 @@ export function PaymentMadeFormPage() {
       await qc.invalidateQueries({ queryKey: ['bills'] });
       await qc.invalidateQueries({ queryKey: ['dashboard'] });
       pushToast({ title: 'Supplier payment posted', message: saved.number, variant: 'success' });
-      navigate('/purchases/payments');
+      deferredNavigate('/purchases/payments');
     } catch (err) {
       setFormError(err);
     } finally {

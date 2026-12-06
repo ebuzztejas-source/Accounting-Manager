@@ -1,4 +1,6 @@
-import { Printer, X } from 'lucide-react';
+import { Download, Printer, X } from 'lucide-react';
+import { openDocumentPdf } from '../../api/exports';
+import { isModuleMocked } from '../../api/client';
 import type { PayrollLine, PayrollRun } from '../../api/types';
 import { PrintLetterhead } from '../../components/PrintLetterhead';
 import { formatDate } from '../../lib/dates';
@@ -30,6 +32,18 @@ export function PayslipModal({ open, run, line, onClose }: PayslipModalProps) {
               <Printer className="w-3.5 h-3.5" />
               Print Payslip
             </button>
+            {!isModuleMocked('payroll') && (
+              <button
+                type="button"
+                onClick={() =>
+                  openDocumentPdf(`/api/v1/payroll/runs/${run.id}/payslips/${line.employeeId}/pdf`).catch(() => undefined)
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0F172A] bg-white border border-[#E2E8F0] rounded-[6px]"
+              >
+                <Download className="w-3.5 h-3.5" />
+                PDF
+              </button>
+            )}
             <button type="button" onClick={onClose} className="p-1 text-[#64748B] hover:text-[#0F172A]">
               <X className="w-4 h-4" />
             </button>

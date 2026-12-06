@@ -102,12 +102,18 @@ export interface RequestOptions<TBody = unknown> {
   url: string;
   body?: TBody;
   financialDocument?: boolean;
+  /** Stable key for one form instance — double submits share it. */
+  idempotencyKey?: string;
   mockHandler?: (ctx: {
     companyId: string;
     role: UserRole;
     requestId: string;
     headers: Record<string, string>;
   }) => Promise<{ data: unknown; meta?: Partial<ApiResponse<unknown>['meta']> }>;
+  /** Transform the outgoing body into the real backend shape (real path only). */
+  mapRequest?: (body: TBody) => unknown;
+  /** Transform the backend `data` payload into the frontend view-model (real path only). */
+  mapResponse?: (data: unknown, meta: ApiResponse<unknown>['meta']) => unknown;
 }
 
 export async function apiRequest<TResponse, TBody = unknown>(
@@ -119,14 +125,15 @@ export async function apiRequest<TResponse, TBody = unknown>(
   const requestId = generateRequestId();
   const startedAt = performance.now();
 
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     'X-Company-Id': companyId,
     'X-Request-Id': requestId,
   };
 
-  if (method === 'POST' && options.financialDocument) {
-    headers['Idempotency-Key'] = `idem_${requestId}`;
+  if ((method === 'POST' || method === 'PATCH') && (options.financialDocument || options.idempotencyKey)) {
+    headers['Idempotency-Key'] = options.idempotencyKey ?? `idem_${requestId}`;
   }
 
   const module = moduleOf(options.url);
@@ -163,7 +170,12 @@ export async function apiRequest<TResponse, TBody = unknown>(
           ...headers,
           Authorization: `Bearer ${token ?? 'tas-session-token'}`,
         },
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        body:
+          options.body !== undefined
+            ? isFormData
+              ? (options.body as FormData)
+              : JSON.stringify(options.mapRequest ? options.mapRequest(options.body) : options.body)
+            : undefined,
       });
 
     let res = await doFetch(getAccessToken());
@@ -208,6 +220,10 @@ export async function apiRequest<TResponse, TBody = unknown>(
     }
 
     const json = (await res.json()) as ApiResponse<TResponse>;
+    if (options.mapResponse) {
+      json.data = options.mapResponse(json.data, json.meta) as TResponse;
+    }
+    const cacheStatus = res.headers.get('x-cache') ?? undefined;
     recordLog({
       id: requestId,
       timestamp: new Date().toISOString(),
@@ -216,6 +232,7 @@ export async function apiRequest<TResponse, TBody = unknown>(
       status: res.status,
       durationMs,
       requestId,
+      cacheStatus,
     });
     return json;
   };

@@ -11,14 +11,14 @@ import { StatusChip } from '../../components/StatusChip';
 import { useToast } from '../../components/Toast';
 
 export function TaxRatesPage() {
-  const { can } = useAuth();
+  const { companyId, can } = useAuth();
   const { pushToast } = useToast();
   const qc = useQueryClient();
 
   const canManage = can('manage_settings');
 
   const { data: taxRates = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['settings-tax-rates'],
+    queryKey: [companyId, 'tax-rates'],
     queryFn: listTaxRates,
   });
 
@@ -61,7 +61,7 @@ export function TaxRatesPage() {
         active,
       }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['settings-tax-rates'] });
+      qc.invalidateQueries({ queryKey: [companyId, 'tax-rates'] });
       setDrawerOpen(false);
       pushToast({ title: 'Tax rate saved', variant: 'success' });
     },

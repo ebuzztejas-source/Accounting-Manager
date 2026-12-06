@@ -13,8 +13,17 @@ export const pool = new Pool({
   // costs hundreds of ms, which dominates report/dashboard latency.
   idleTimeoutMillis: 0,
   // Server-side guards: kill runaway queries and idle-in-transaction sessions.
-  options: `-c statement_timeout=${env.statementTimeoutMs} -c idle_in_transaction_session_timeout=${env.idleInTransactionTimeoutMs}`,
+  options: `-c statement_timeout=${env.statementTimeoutMs} -c idle_in_transaction_session_timeout=${env.idleInTransactionTimeoutMs}${
+    env.nodeEnv === 'test' ? ' -c default_transaction_read_only=off' : ''
+  }`,
 });
+
+// Supabase pooler may ignore startup `options`; enforce per-session in test mode.
+if (env.nodeEnv === 'test') {
+  pool.on('connect', (client) => {
+    client.query('SET default_transaction_read_only = off').catch(() => undefined);
+  });
+}
 
 export type QueryValues = QueryConfig['values'];
 export interface Queryable {

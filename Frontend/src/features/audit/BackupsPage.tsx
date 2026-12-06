@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Database, Play } from 'lucide-react';
+import { AlertTriangle, BookOpen, Database, Play } from 'lucide-react';
 import { listBackups, triggerManualBackup } from '../../api/audit';
 import type { BackupRun } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -19,10 +19,14 @@ export function BackupsPage() {
 
   const canTrigger = can('trigger_backup');
 
-  const { data: backups = [], isLoading, error, refetch } = useQuery({
+  const { data: backupData, isLoading, error, refetch } = useQuery({
     queryKey: ['backups'],
     queryFn: listBackups,
   });
+  const backups = backupData?.backups ?? [];
+  const stale = backupData?.stale ?? false;
+  const lastSuccessAt = backupData?.lastSuccessAt ?? null;
+  const staleAfterHours = backupData?.staleAfterHours ?? 26;
 
   const backupMutation = useMutation({
     mutationFn: triggerManualBackup,
@@ -116,6 +120,20 @@ export function BackupsPage() {
           ) : undefined
         }
       />
+
+      {stale && (
+        <div className="card-surface p-4 mb-5 flex items-center gap-3 border border-red-300 bg-red-50">
+          <AlertTriangle className="w-5 h-5 text-[#B91C1C] shrink-0" />
+          <div>
+            <div className="text-sm font-semibold text-[#B91C1C]">Backup is stale</div>
+            <div className="text-xs text-[#7F1D1D] mt-0.5">
+              {lastSuccessAt
+                ? `Last successful backup was ${formatDateTime(lastSuccessAt)} — older than ${staleAfterHours} hours. Run a manual backup now.`
+                : 'No successful backup on record. Run a manual backup now.'}
+            </div>
+          </div>
+        </div>
+      )}
 
       {latest && (
         <div className="card-surface p-4 mb-5 flex flex-wrap items-center justify-between gap-4">

@@ -71,13 +71,14 @@ export function DebugLogsPage() {
                 <th className="px-3.5 py-2.5 text-right text-xs font-semibold text-[#64748B]">Status</th>
                 <th className="px-3.5 py-2.5 text-right text-xs font-semibold text-[#64748B]">Duration</th>
                 <th className="px-3.5 py-2.5 text-left text-xs font-semibold text-[#64748B]">Request ID</th>
+                <th className="px-3.5 py-2.5 text-left text-xs font-semibold text-[#64748B]">Cache</th>
                 <th className="px-3.5 py-2.5 text-left text-xs font-semibold text-[#64748B]">Error</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8F0] bg-white">
               {rows.length === 0 ? (
                 <tr className="h-[40px]">
-                  <td colSpan={7} className="px-3.5 py-6 text-center text-sm text-[#64748B]">
+                  <td colSpan={8} className="px-3.5 py-6 text-center text-sm text-[#64748B]">
                     No entries recorded in this session buffer.
                   </td>
                 </tr>
@@ -109,6 +110,15 @@ export function DebugLogsPage() {
                     </td>
                     <td className="px-3.5 py-2 font-mono text-xs text-[#64748B]">
                       {entry.requestId}
+                    </td>
+                    <td className="px-3.5 py-2">
+                      {entry.cacheStatus ? (
+                        <span className="px-2 py-0.5 text-[11px] font-mono font-medium rounded bg-[#FEF3C7] text-[#B45309] border border-amber-200">
+                          X-Cache: {entry.cacheStatus}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-[#CBD5E1]">—</span>
+                      )}
                     </td>
                     <td className="px-3.5 py-2 text-xs text-[#B91C1C]">
                       {entry.errorMessage ?? '—'}

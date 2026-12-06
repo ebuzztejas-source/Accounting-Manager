@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { getJournalEntry, listAccounts, reverseJournalEntry, saveJournalEntry } from '../../api/accounting';
+import { isModuleMocked } from '../../api/client';
 import { listProjects } from '../../api/projects';
 import type { JournalLine } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -15,6 +16,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { StatusChip } from '../../components/StatusChip';
 import { useToast } from '../../components/Toast';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
+import { useDeferredNavigate } from '../../components/useDeferredNavigate';
 import { TODAY_ISO } from '../../lib/dates';
 import { absMoney, formatTZS, isZeroMoney, subMoney, sumMoney } from '../../lib/money';
 
@@ -33,7 +35,7 @@ function emptyLine(): JournalLine {
 export function JournalEntryEditorPage() {
   const { id } = useParams();
   const isNew = !id || id === 'new';
-  const navigate = useNavigate();
+  const deferredNavigate = useDeferredNavigate();
   const qc = useQueryClient();
   const { companyId, can } = useAuth();
   const { pushToast } = useToast();
@@ -79,8 +81,11 @@ export function JournalEntryEditorPage() {
   const totalDebit = useMemo(() => sumMoney(lines.map((l) => l.debit)), [lines]);
   const totalCredit = useMemo(() => sumMoney(lines.map((l) => l.credit)), [lines]);
   const difference = useMemo(() => subMoney(totalDebit, totalCredit), [totalDebit, totalCredit]);
-  const isBalanced = isZeroMoney(difference) && Number(totalDebit) > 0;
+  const validLineCount = lines.filter((l) => l.accountId && (Number(l.debit) > 0 || Number(l.credit) > 0)).length;
+  const isBalanced = isZeroMoney(difference) && Number(totalDebit) > 0 && validLineCount >= 2;
   const isLocked = existing !== undefined && existing.status !== 'draft';
+  // The real backend posts journal entries on create — there is no draft state.
+  const journalsReal = !isModuleMocked('journal-entries');
 
   const updateLine = (idx: number, patch: Partial<JournalLine>) => {
     setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
@@ -112,7 +117,7 @@ export function JournalEntryEditorPage() {
         message: saved.number,
         variant: 'success',
       });
-      if (isNew) navigate(`/accounting/journal/${saved.id}`, { replace: true });
+      if (isNew) deferredNavigate(`/accounting/journal/${saved.id}`, { replace: true });
     } catch (err) {
       setFormError(err);
     } finally {
@@ -129,7 +134,7 @@ export function JournalEntryEditorPage() {
       await qc.invalidateQueries({ queryKey: ['journals'] });
       await qc.invalidateQueries({ queryKey: ['journal', existing.id] });
       pushToast({ title: 'Journal reversed', message: `Created ${rev.number}`, variant: 'info' });
-      navigate(`/accounting/journal/${rev.id}`);
+      deferredNavigate(`/accounting/journal/${rev.id}`);
     } catch (err) {
       setFormError(err);
     } finally {
@@ -162,7 +167,7 @@ export function JournalEntryEditorPage() {
                 Reverse Entry
               </button>
             )}
-            {!isLocked && can('edit_journal') && (
+            {!isLocked && !journalsReal && can('edit_journal') && (
               <button
                 type="button"
                 disabled={saving}

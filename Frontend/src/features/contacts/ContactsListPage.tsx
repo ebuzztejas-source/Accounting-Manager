@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
@@ -22,6 +22,7 @@ export function ContactsListPage() {
 
   const [tab, setTab] = useState<'client' | 'supplier'>('client');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [name, setName] = useState('');
@@ -34,9 +35,14 @@ export function ContactsListPage() {
 
   useListNewShortcut(() => setDrawerOpen(true), can('create_document'));
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['contacts', companyId, tab, search],
-    queryFn: () => listContacts({ companyId: companyId || 'comp-mlima', type: tab, search, limit: 100 }),
+    queryKey: [companyId, 'contacts', tab, debouncedSearch],
+    queryFn: () => listContacts({ companyId: companyId || 'comp-mlima', type: tab, search: debouncedSearch, limit: 100 }),
     enabled: !!companyId,
   });
 
@@ -44,7 +50,7 @@ export function ContactsListPage() {
     if (!name.trim() || !companyId) return;
     setSaving(true);
     try {
-      const created = await createContact(companyId, {
+      const { contact: created, warnings } = await createContact(companyId, {
         type: tab as ContactType,
         name: name.trim(),
         tin: tin.trim() || '100-000-000',
@@ -54,7 +60,7 @@ export function ContactsListPage() {
         address: address.trim(),
         creditLimit: '50000000.00',
       });
-      await qc.invalidateQueries({ queryKey: ['contacts'] });
+      await qc.invalidateQueries({ queryKey: [companyId, 'contacts'] });
       setDrawerOpen(false);
       setName('');
       setTin('');
@@ -63,6 +69,7 @@ export function ContactsListPage() {
       setEmail('');
       setAddress('');
       pushToast({ title: 'Contact created', message: created.name, variant: 'success' });
+      warnings.forEach((w) => pushToast({ title: 'Warning', message: w, variant: 'warning' }));
     } catch (err) {
       pushToast({ title: 'Failed to create contact', message: err instanceof Error ? err.message : 'Error', variant: 'error' });
     } finally {

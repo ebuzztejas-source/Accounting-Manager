@@ -16,7 +16,7 @@ export type VoucherStatus = 'draft' | 'approved' | 'paid' | 'void';
 
 export type ExportStatus = 'queued' | 'running' | 'done' | 'failed';
 
-export type BackupStatus = 'ok' | 'stale' | 'failing';
+export type BackupStatus = 'ok' | 'stale' | 'failing' | 'running';
 
 // Backend contract: list endpoints return meta { nextCursor } only — there is
 // no hasMore/total/cursor/requestId in the envelope. Derive hasMore from
@@ -52,6 +52,8 @@ export interface ApiLogEntry {
   requestId: string;
   errorCode?: string;
   errorMessage?: string;
+  /** X-Cache response header (reports) — shown only on the /debug page. */
+  cacheStatus?: string;
 }
 
 export interface UserProfile {
@@ -132,6 +134,7 @@ export interface Contact {
   balance: Money;
   creditLimit: Money;
   notes: ContactNote[];
+  isActive?: boolean;
 }
 
 export interface Site {
@@ -484,6 +487,8 @@ export interface LedgerTransactionForRecon {
   amount: Money;
   cleared: boolean;
   matchedStatementLineId?: string;
+  /** Backend bank_reconciliation_items.id — needed for unmatch. */
+  reconItemId?: string;
 }
 
 export interface ReconciliationSession {
@@ -499,6 +504,9 @@ export interface ReconciliationSession {
   completedBy?: string;
   statementLines: BankStatementLine[];
   ledgerTransactions: LedgerTransactionForRecon[];
+  /** API-computed values (real backend path) — display these, never recompute. */
+  apiClearedBalance?: string;
+  apiDifference?: string;
 }
 
 export interface EmployeePayItem {
@@ -574,7 +582,7 @@ export interface PayrollRun {
   periodStart: string;
   periodEnd: string;
   payDate: string;
-  status: 'draft' | 'approved' | 'paid';
+  status: 'draft' | 'approved' | 'paid' | 'void';
   approvedBy?: string;
   approvedAt?: string;
   paidAt?: string;

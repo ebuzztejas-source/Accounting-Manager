@@ -36,6 +36,9 @@ export default defineConfig(() => {
     test: {
       environment: 'node',
       include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.{ts,tsx}'],
+      // .env.local sets VITE_USE_MOCK=false for the live E2E dev server; unit
+      // tests default to the mock layer unless a file stubs it otherwise.
+      env: { VITE_USE_MOCK: 'true' },
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

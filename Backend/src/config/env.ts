@@ -52,6 +52,7 @@ export const env = {
     .map((s) => s.trim())
     .filter(Boolean),
   rateLimitPerMin: positiveInteger(process.env.RATE_LIMIT_PER_MIN, 300),
+  loginRateLimitPerMin: positiveInteger(process.env.LOGIN_RATE_LIMIT_PER_MIN, 10),
   exportsRateLimitPerMin: positiveInteger(process.env.EXPORTS_RATE_LIMIT_PER_MIN, 10),
   requestTimeoutMs: positiveInteger(process.env.REQUEST_TIMEOUT_MS, 30_000),
 };

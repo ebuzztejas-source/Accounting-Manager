@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MapPin, Plus } from 'lucide-react';
@@ -25,6 +25,7 @@ export function ProjectsListPage() {
   const { pushToast } = useToast();
 
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -35,9 +36,14 @@ export function ProjectsListPage() {
 
   useListNewShortcut(() => setDrawerOpen(true), can('create_document'));
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
   const { data: projects = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['projects', companyId, search],
-    queryFn: () => listProjects(companyId || 'comp-mlima', search),
+    queryKey: [companyId, 'projects', { search: debouncedSearch }],
+    queryFn: () => listProjects(companyId || 'comp-mlima', debouncedSearch),
     enabled: !!companyId,
   });
 
@@ -55,7 +61,7 @@ export function ProjectsListPage() {
         endDate: '2027-11-30',
         status: 'active',
       });
-      await qc.invalidateQueries({ queryKey: ['projects'] });
+      await qc.invalidateQueries({ queryKey: [companyId, 'projects'] });
       setDrawerOpen(false);
       setCode('');
       setName('');

@@ -193,7 +193,7 @@ export function AppShell() {
             <div className="w-7 h-7 rounded-[6px] bg-[#0E9F8E] flex items-center justify-center shrink-0">
               <Building className="w-4 h-4 text-white" />
             </div>
-            <span className="font-semibold text-sm tracking-tight truncate">TAS Accounting</span>
+            <span className="font-semibold text-sm tracking-tight truncate">Accounting Manager</span>
           </div>
         )}
         <button
@@ -465,7 +465,7 @@ export function AppShell() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true">
           <div className="bg-white border border-[#E2E8F0] rounded-[6px] shadow-lg max-w-md w-full p-5">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-semibold text-[#0F172A]">TAS Accounting Shortcuts & Help</h2>
+              <h2 className="text-base font-semibold text-[#0F172A]">Accounting Manager Shortcuts & Help</h2>
               <button type="button" onClick={() => setHelpOpen(false)} className="text-[#64748B] hover:text-[#0F172A]">
                 <X className="w-4 h-4" />
               </button>

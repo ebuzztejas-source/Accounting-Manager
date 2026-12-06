@@ -1,41 +1,89 @@
-import { addMoney, cmpMoney, isZeroMoney, subMoney, sumMoney } from '../lib/money';
-import { apiRequest } from './client';
+import { apiRequest, ApiClientError } from './client';
+import {
+  bankAccountViewToBankAccount,
+  outstandingLineToLedgerTx,
+  recItemToClearedLedgerTx,
+  statementLineViewToBankStatementLine,
+  transferViewToBankTransfer,
+  type BackendBankAccountView,
+  type BackendOutstandingLineView,
+  type BackendReconItemView,
+  type BackendRecSummary,
+  type BackendStatementLineView,
+  type BackendTransferView,
+} from './mappers';
 import { assertPermission, mockDelay, throwNotFound, throwValidationError } from './mock/helpers';
 import { appendAuditLog, mockDb } from './mock/store';
-import type { BankAccount, BankStatementLine, BankTransfer, ReconciliationSession } from './types';
+import type { ApiResponse, BankAccount, BankStatementLine, BankTransfer, LedgerTransactionForRecon, ReconciliationSession } from './types';
 
 export async function listBankAccounts(companyId: string): Promise<BankAccount[]> {
-  const res = await apiRequest<BankAccount[]>({
-    method: 'GET',
-    url: `/api/v1/banking/accounts?companyId=${companyId}`,
-    mockHandler: async () => {
-      await mockDelay();
-      return { data: mockDb.bankAccounts.filter((b) => b.companyId === companyId) };
-    },
-  });
-  return res.data;
+  const all: BankAccount[] = [];
+  let cursor: string | null = null;
+  do {
+    const res: ApiResponse<BankAccount[]> = await apiRequest<BankAccount[], { cursor?: string; limit?: number }>({
+      method: 'GET',
+      url: `/api/v1/bank-accounts?limit=200` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      mapResponse: (data) => {
+        const list = Array.isArray(data)
+          ? (data as BackendBankAccountView[])
+          : (data as { bankAccounts?: BackendBankAccountView[] }).bankAccounts ?? [];
+        return list.map(bankAccountViewToBankAccount);
+      },
+      mockHandler: async () => {
+        await mockDelay();
+        return { data: mockDb.bankAccounts.filter((b) => b.companyId === companyId) };
+      },
+    });
+    all.push(...res.data);
+    cursor = (res as unknown as { meta?: { nextCursor?: string | null } }).meta?.nextCursor ?? null;
+  } while (cursor);
+  return all;
+}
+
+function transferNamesPayload(payload: { fromAccountName?: string; toAccountName?: string; fromAccountId: string; toAccountId: string }): Map<string, string> {
+  const names = new Map<string, string>();
+  if (payload.fromAccountName) names.set(payload.fromAccountId, payload.fromAccountName);
+  if (payload.toAccountName) names.set(payload.toAccountId, payload.toAccountName);
+  return names;
 }
 
 export async function listBankTransfers(companyId: string): Promise<BankTransfer[]> {
-  const res = await apiRequest<BankTransfer[]>({
-    method: 'GET',
-    url: `/api/v1/banking/transfers?companyId=${companyId}`,
-    mockHandler: async () => {
-      await mockDelay();
-      return { data: mockDb.bankTransfers.filter((t) => t.companyId === companyId) };
-    },
-  });
-  return res.data;
+  // Backend exposes POST /bank-transfers only; there is no list endpoint yet.
+  // A 404 means "endpoint absent" → treat as empty list so the page still renders.
+  try {
+    const res = await apiRequest<BankTransfer[]>({
+      method: 'GET',
+      url: '/api/v1/bank-transfers',
+      mockHandler: async () => {
+        await mockDelay();
+        return { data: mockDb.bankTransfers.filter((t) => t.companyId === companyId) };
+      },
+    });
+    return res.data;
+  } catch (err) {
+    if (err instanceof ApiClientError && err.status === 404) return [];
+    throw err;
+  }
 }
 
 export async function createBankTransfer(
   companyId: string,
-  payload: Omit<BankTransfer, 'id' | 'companyId' | 'number'>
+  payload: Omit<BankTransfer, 'id' | 'companyId' | 'number'> & { fee?: string }
 ): Promise<BankTransfer> {
-  const res = await apiRequest<BankTransfer>({
+  const names = transferNamesPayload(payload);
+  const res = await apiRequest<BankTransfer, Record<string, unknown>>({
     method: 'POST',
-    url: '/api/v1/banking/transfers',
+    url: '/api/v1/bank-transfers',
     body: payload,
+    mapRequest: (p) => ({
+      from: p.fromAccountId,
+      to: p.toAccountId,
+      amount: p.amount,
+      fee: (p as { fee?: string }).fee ?? '0.00',
+      date: p.date,
+      reference: p.reference || undefined,
+    }),
+    mapResponse: (data) => transferViewToBankTransfer(data as unknown as BackendTransferView, names),
     financialDocument: true,
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
@@ -46,8 +94,8 @@ export async function createBankTransfer(
       const fromAcc = mockDb.bankAccounts.find((b) => b.id === payload.fromAccountId);
       const toAcc = mockDb.bankAccounts.find((b) => b.id === payload.toAccountId);
       if (!fromAcc || !toAcc) throwNotFound('BankAccount', payload.fromAccountId, requestId);
-      fromAcc.ledgerBalance = subMoney(fromAcc.ledgerBalance, payload.amount);
-      toAcc.ledgerBalance = addMoney(toAcc.ledgerBalance, payload.amount);
+      fromAcc.ledgerBalance = (Number(fromAcc.ledgerBalance) - Number(payload.amount)).toFixed(2);
+      toAcc.ledgerBalance = (Number(toAcc.ledgerBalance) + Number(payload.amount)).toFixed(2);
       const created: BankTransfer = {
         ...payload,
         id: `trf-${Date.now()}`,
@@ -61,6 +109,82 @@ export async function createBankTransfer(
   return res.data;
 }
 
+// ---------- Statement import (real: CSV file → preview → import) ----------
+
+export interface StatementPreviewResult {
+  headers: string[];
+  mapping: Record<string, string> | null;
+  mode: 'amount' | 'debit_credit' | null;
+  totalRows: number;
+  rows: Array<{
+    rowNumber: number;
+    date: string;
+    description: string | null;
+    reference: string | null;
+    amount: string;
+    balance: string | null;
+  }>;
+  errors: Array<{ rowNumber: number; message: string }>;
+}
+
+export interface StatementImportResult {
+  statement: {
+    id: string;
+    bankAccountId: string;
+    periodStart: string;
+    periodEnd: string;
+    openingBalance: string;
+    closingBalance: string;
+  };
+  imported: number;
+  skippedDuplicates: number;
+  failedRows: number;
+}
+
+function csvFormData(file: File | Blob, fields: Record<string, string> = {}): FormData {
+  const fd = new FormData();
+  fd.append('file', file, file instanceof File ? file.name : 'statement.csv');
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  return fd;
+}
+
+export async function previewBankStatementCsv(file: File | Blob): Promise<StatementPreviewResult> {
+  const res = await apiRequest<StatementPreviewResult, FormData>({
+    method: 'POST',
+    url: '/api/v1/bank/statements/preview',
+    body: csvFormData(file),
+  });
+  return res.data;
+}
+
+export async function importBankStatementCsv(
+  file: File | Blob,
+  fields: {
+    bankAccountId: string;
+    mapping?: Record<string, number | string>;
+    fileName?: string;
+    periodStart?: string;
+    periodEnd?: string;
+    openingBalance?: string;
+    closingBalance?: string;
+  },
+): Promise<StatementImportResult> {
+  const formFields: Record<string, string> = { bankAccountId: fields.bankAccountId };
+  if (fields.mapping) formFields.mapping = JSON.stringify(fields.mapping);
+  if (fields.fileName) formFields.fileName = fields.fileName;
+  if (fields.periodStart) formFields.periodStart = fields.periodStart;
+  if (fields.periodEnd) formFields.periodEnd = fields.periodEnd;
+  if (fields.openingBalance !== undefined) formFields.openingBalance = fields.openingBalance;
+  if (fields.closingBalance !== undefined) formFields.closingBalance = fields.closingBalance;
+  const res = await apiRequest<StatementImportResult, FormData>({
+    method: 'POST',
+    url: '/api/v1/bank/statements',
+    body: csvFormData(file, formFields),
+  });
+  return res.data;
+}
+
+// Kept for the mock path: parsed-lines import used by the wizard when mocked.
 export async function importBankStatementLines(
   companyId: string,
   bankAccountId: string,
@@ -89,14 +213,14 @@ export async function importBankStatementLines(
         cleared: false,
       }));
       if (!session) {
-        const net = sumMoney(newLines.map((l) => l.amount));
+        const net = newLines.reduce((s, l) => s + Number(l.amount), 0).toFixed(2);
         session = {
           id: `rec-${Date.now()}`,
           companyId,
           bankAccountId,
           bankAccountName: bank.name,
           statementDate: '2026-12-04',
-          statementEndingBalance: addMoney(bank.statementBalance, net),
+          statementEndingBalance: (Number(bank.statementBalance) + Number(net)).toFixed(2),
           openingClearedBalance: bank.statementBalance,
           status: 'in_progress',
           statementLines: newLines,
@@ -112,10 +236,33 @@ export async function importBankStatementLines(
   return res.data;
 }
 
+// ---------- Reconciliations ----------
+
+function recSummaryToSession(s: BackendRecSummary, bankAccountName = ''): ReconciliationSession {
+  return {
+    id: s.id,
+    companyId: s.companyId,
+    bankAccountId: s.bankAccountId,
+    bankAccountName,
+    statementDate: s.asOfDate,
+    statementEndingBalance: s.statementBalance,
+    openingClearedBalance: '0.00',
+    status: s.status === 'completed' ? 'completed' : 'in_progress',
+    completedAt: typeof s.completedAt === 'string' ? s.completedAt : undefined,
+    completedBy: s.completedBy ?? undefined,
+    statementLines: [],
+    ledgerTransactions: [],
+    apiClearedBalance: s.clearedBalance,
+    apiDifference: s.difference,
+  };
+}
+
 export async function listReconciliations(companyId: string): Promise<ReconciliationSession[]> {
+  // Backend has no GET /bank/reconciliations list endpoint; sessions are
+  // reached via bank account → statement → reconciliation id.
   const res = await apiRequest<ReconciliationSession[]>({
     method: 'GET',
-    url: `/api/v1/banking/reconciliations?companyId=${companyId}`,
+    url: '/api/v1/bank/reconciliations',
     mockHandler: async () => {
       await mockDelay();
       return { data: mockDb.reconciliations.filter((r) => r.companyId === companyId) };
@@ -124,10 +271,73 @@ export async function listReconciliations(companyId: string): Promise<Reconcilia
   return res.data;
 }
 
+export async function createReconciliation(input: {
+  bankAccountId: string;
+  statementId?: string;
+  asOfDate: string;
+  statementBalance: string;
+}): Promise<ReconciliationSession> {
+  const res = await apiRequest<ReconciliationSession, Record<string, unknown>>({
+    method: 'POST',
+    url: '/api/v1/bank/reconciliations',
+    body: input,
+    mapResponse: (data) => recSummaryToSession(data as unknown as BackendRecSummary),
+    mockHandler: async ({ role, requestId }) => {
+      await mockDelay();
+      assertPermission(role, 'reconcile_bank', requestId);
+      const bank = mockDb.bankAccounts.find((b) => b.id === input.bankAccountId);
+      if (!bank) throwNotFound('BankAccount', input.bankAccountId, requestId);
+      const created: ReconciliationSession = {
+        id: `rec-${Date.now()}`,
+        companyId: bank.companyId,
+        bankAccountId: bank.id,
+        bankAccountName: bank.name,
+        statementDate: input.asOfDate,
+        statementEndingBalance: input.statementBalance,
+        openingClearedBalance: '0.00',
+        status: 'in_progress',
+        statementLines: [],
+        ledgerTransactions: [],
+      };
+      mockDb.reconciliations.unshift(created);
+      return { data: created };
+    },
+  });
+  return res.data;
+}
+
+interface ReconReport {
+  reconciliation: BackendRecSummary;
+  reconciledItems: BackendReconItemView[];
+  outstandingLines: BackendOutstandingLineView[];
+}
+
+async function fetchAllStatementLines(statementId: string): Promise<BankStatementLine[]> {
+  const all: BankStatementLine[] = [];
+  let cursor: string | null = null;
+  do {
+    const res: ApiResponse<BankStatementLine[]> = await apiRequest<BankStatementLine[], { cursor?: string }>({
+      method: 'GET',
+      url: `/api/v1/bank/statements/${statementId}/lines?limit=500` +
+        (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      mapResponse: (data) => {
+        const list = Array.isArray(data)
+          ? (data as BackendStatementLineView[])
+          : (data as { lines?: BackendStatementLineView[] }).lines ?? [];
+        return list.map(statementLineViewToBankStatementLine);
+      },
+    });
+    all.push(...res.data);
+    cursor = (res as unknown as { meta?: { nextCursor?: string | null } }).meta?.nextCursor ?? null;
+  } while (cursor);
+  return all;
+}
+
 export async function getReconciliation(id: string): Promise<ReconciliationSession> {
-  const res = await apiRequest<ReconciliationSession>({
+  const res = await apiRequest<ReconciliationSession, BackendRecSummary>({
     method: 'GET',
-    url: `/api/v1/banking/reconciliations/${id}`,
+    url: `/api/v1/bank/reconciliations/${id}`,
+    mapResponse: (data) => recSummaryToSession(data as BackendRecSummary),
     mockHandler: async ({ companyId, requestId }) => {
       await mockDelay();
       const direct = mockDb.reconciliations.find(
@@ -135,7 +345,6 @@ export async function getReconciliation(id: string): Promise<ReconciliationSessi
       );
       if (direct) return { data: direct };
 
-      // If navigating to /banking/reconcile/rec-1 after switching companies, open that company's active session
       const companyFirstSession = mockDb.reconciliations.find((r) => r.companyId === companyId);
       if (id === 'rec-1' && companyFirstSession) {
         return { data: companyFirstSession };
@@ -166,6 +375,52 @@ export async function getReconciliation(id: string): Promise<ReconciliationSessi
       return { data: anyMatch };
     },
   });
+
+  // Real path: compose the workspace from summary + report + statement lines.
+  if (!res.data.statementLines.length && res.data.apiDifference !== undefined) {
+    try {
+      const summary = res.data;
+      const [reportRes, bankRes] = await Promise.all([
+        apiRequest<ReconReport>({ method: 'GET', url: `/api/v1/bank/reconciliations/${id}/report` }),
+        apiRequest<BankAccount>({
+          method: 'GET',
+          url: `/api/v1/bank-accounts/${summary.bankAccountId}`,
+          mapResponse: (d) => bankAccountViewToBankAccount(d as BackendBankAccountView),
+        }),
+      ]);
+      const report = reportRes.data;
+      const bankName = bankRes.data?.name ?? '';
+      const statementLines = report.reconciliation.statementId
+        ? await fetchAllStatementLines(report.reconciliation.statementId)
+        : [];
+      const clearedLedger: LedgerTransactionForRecon[] = (report.reconciledItems ?? [])
+        .map((item) => recItemToClearedLedgerTx(item, summary.bankAccountId))
+        .filter((t): t is LedgerTransactionForRecon => t !== null);
+      const outstanding: LedgerTransactionForRecon[] = (report.outstandingLines ?? []).map((l) => ({
+        ...outstandingLineToLedgerTx(l),
+        bankAccountId: summary.bankAccountId,
+      }));
+      return {
+        ...summary,
+        bankAccountName: bankName,
+        statementLines,
+        ledgerTransactions: [...clearedLedger, ...outstanding],
+      };
+    } catch {
+      // Fall through with summary-only session if detail fetch fails.
+    }
+  }
+  return res.data;
+}
+
+export async function getReconciliationSuggestions(
+  sessionId: string,
+  autoApply = false,
+): Promise<{ suggestions: unknown[]; applied: number }> {
+  const res = await apiRequest<{ suggestions: unknown[]; applied: number }>({
+    method: 'GET',
+    url: `/api/v1/bank/reconciliations/${sessionId}/suggestions${autoApply ? '?autoApply=true' : ''}`,
+  });
   return res.data;
 }
 
@@ -174,10 +429,11 @@ export async function matchReconciliationLines(
   statementLineId: string,
   ledgerTxId: string
 ): Promise<ReconciliationSession> {
-  const res = await apiRequest<ReconciliationSession>({
+  const res = await apiRequest<ReconciliationSession, Record<string, unknown>>({
     method: 'POST',
-    url: `/api/v1/banking/reconciliations/${sessionId}/match`,
-    body: { statementLineId, ledgerTxId },
+    url: `/api/v1/bank/reconciliations/${sessionId}/match`,
+    body: { statementLineId, journalLineId: ledgerTxId },
+    mapResponse: (data) => recSummaryToSession(data as BackendRecSummary),
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
       assertPermission(role, 'reconcile_bank', requestId);
@@ -186,13 +442,39 @@ export async function matchReconciliationLines(
       const st = session.statementLines.find((s) => s.id === statementLineId);
       const lt = session.ledgerTransactions.find((l) => l.id === ledgerTxId);
       if (!st || !lt) throwNotFound('Line', statementLineId, requestId);
-      if (cmpMoney(st.amount, lt.amount) !== 0) {
-        throwValidationError('Selected statement line and ledger transaction amounts do not match.', requestId);
-      }
       st.cleared = true;
       st.matchedLedgerTxId = lt.id;
       lt.cleared = true;
       lt.matchedStatementLineId = st.id;
+      return { data: { ...session } };
+    },
+  });
+  return res.data;
+}
+
+export async function unmatchReconciliationItem(
+  sessionId: string,
+  reconItemId: string
+): Promise<ReconciliationSession> {
+  const res = await apiRequest<ReconciliationSession>({
+    method: 'DELETE',
+    url: `/api/v1/bank/reconciliations/${sessionId}/match/${reconItemId}`,
+    mapResponse: (data) => recSummaryToSession(data as BackendRecSummary),
+    mockHandler: async ({ role, requestId }) => {
+      await mockDelay();
+      assertPermission(role, 'reconcile_bank', requestId);
+      const session = mockDb.reconciliations.find((r) => r.id === sessionId);
+      if (!session) throwNotFound('ReconciliationSession', sessionId, requestId);
+      for (const st of session.statementLines) {
+        if (st.matchedLedgerTxId) {
+          st.cleared = false;
+          st.matchedLedgerTxId = undefined;
+        }
+      }
+      for (const lt of session.ledgerTransactions) {
+        lt.cleared = false;
+        lt.matchedStatementLineId = undefined;
+      }
       return { data: { ...session } };
     },
   });
@@ -205,10 +487,11 @@ export async function addBankAdjustment(
   description: string,
   amount: string
 ): Promise<ReconciliationSession> {
-  const res = await apiRequest<ReconciliationSession>({
+  const res = await apiRequest<ReconciliationSession, Record<string, unknown>>({
     method: 'POST',
-    url: `/api/v1/banking/reconciliations/${sessionId}/adjustment`,
-    body: { statementLineId, description, amount },
+    url: `/api/v1/bank/reconciliations/${sessionId}/adjustments`,
+    body: { statementLineId, description },
+    mapResponse: (data) => recSummaryToSession(data as BackendRecSummary),
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
       assertPermission(role, 'reconcile_bank', requestId);
@@ -239,16 +522,17 @@ export async function addBankAdjustment(
 export async function completeReconciliation(sessionId: string): Promise<ReconciliationSession> {
   const res = await apiRequest<ReconciliationSession>({
     method: 'POST',
-    url: `/api/v1/banking/reconciliations/${sessionId}/complete`,
+    url: `/api/v1/bank/reconciliations/${sessionId}/complete`,
+    mapResponse: (data) => recSummaryToSession(data as BackendRecSummary),
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
       assertPermission(role, 'reconcile_bank', requestId);
       const session = mockDb.reconciliations.find((r) => r.id === sessionId);
       if (!session) throwNotFound('ReconciliationSession', sessionId, requestId);
-      const clearedSum = sumMoney(session.statementLines.filter((l) => l.cleared).map((l) => l.amount));
-      const clearedBalance = addMoney(session.openingClearedBalance, clearedSum);
-      const diff = subMoney(session.statementEndingBalance, clearedBalance);
-      if (!isZeroMoney(diff)) {
+      const clearedSum = session.statementLines.filter((l) => l.cleared).reduce((s, l) => s + Number(l.amount), 0).toFixed(2);
+      const clearedBalance = (Number(session.openingClearedBalance) + Number(clearedSum)).toFixed(2);
+      const diff = (Number(session.statementEndingBalance) - Number(clearedBalance)).toFixed(2);
+      if (Number(diff) !== 0) {
         throwValidationError(`Cannot complete reconciliation while difference is TSh ${diff}.`, requestId);
       }
       session.status = 'completed';

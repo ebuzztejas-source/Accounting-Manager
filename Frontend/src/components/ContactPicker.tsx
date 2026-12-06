@@ -49,7 +49,7 @@ export function ContactPicker({
     if (!newName.trim() || !companyId) return;
     setSaving(true);
     try {
-      const created = await createContact(companyId, {
+      const { contact: created, warnings } = await createContact(companyId, {
         type: type as ContactType,
         name: newName.trim(),
         tin: newTin.trim() || '100-000-000',
@@ -66,6 +66,7 @@ export function ContactPicker({
       setNewPhone('');
       setNewEmail('');
       pushToast({ title: `${type === 'client' ? 'Client' : 'Supplier'} added`, message: created.name, variant: 'success' });
+      warnings.forEach((w) => pushToast({ title: 'Warning', message: w, variant: 'warning' }));
     } catch (err) {
       pushToast({ title: 'Could not add contact', message: err instanceof Error ? err.message : 'Error', variant: 'error' });
     } finally {

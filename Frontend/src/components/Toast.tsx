@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
-import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 
-export type ToastVariant = 'success' | 'error' | 'info';
+export type ToastVariant = 'success' | 'error' | 'info' | 'warning';
 
 interface ToastItem {
   id: string;
@@ -49,6 +49,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             {t.variant === 'success' && <CheckCircle2 className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" />}
             {t.variant === 'error' && <AlertCircle className="w-4 h-4 text-[#B91C1C] shrink-0 mt-0.5" />}
             {t.variant === 'info' && <Info className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" />}
+            {t.variant === 'warning' && <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />}
             <div className="flex-1 min-w-0">
               <div className="text-sm font-medium text-[#0F172A]">{t.title}</div>
               {t.message && <div className="text-xs text-[#64748B] mt-0.5">{t.message}</div>}

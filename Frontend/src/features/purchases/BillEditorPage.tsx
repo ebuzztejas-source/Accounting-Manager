@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CreditCard, Download, Printer } from 'lucide-react';
 import { checkDuplicateSupplierBillNumber, getBill, saveBill, voidBill } from '../../api/purchases';
+import { openDocumentPdf } from '../../api/exports';
+import { isModuleMocked } from '../../api/client';
 import type { AttachmentItem, Bill, LineItem } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AttachmentDropzone } from '../../components/AttachmentDropzone';
@@ -21,6 +23,7 @@ import { StatusTimeline } from '../../components/StatusTimeline';
 import { useToast } from '../../components/Toast';
 import { TotalsBox } from '../../components/TotalsBox';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
+import { useDeferredNavigate } from '../../components/useDeferredNavigate';
 import { TODAY_ISO } from '../../lib/dates';
 import { subMoney, sumMoney } from '../../lib/money';
 
@@ -28,6 +31,7 @@ export function BillEditorPage() {
   const { id } = useParams();
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
+  const deferredNavigate = useDeferredNavigate();
   const qc = useQueryClient();
   const { companyId, can } = useAuth();
   const { pushToast } = useToast();
@@ -141,7 +145,7 @@ export function BillEditorPage() {
         message: saved.number,
         variant: 'success',
       });
-      if (isNew) navigate(`/purchases/bills/${saved.id}`, { replace: true });
+      if (isNew) deferredNavigate(`/purchases/bills/${saved.id}`, { replace: true });
     } catch (err) {
       setFormError(err);
     } finally {
@@ -192,7 +196,15 @@ export function BillEditorPage() {
             </button>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                if (existing && !isModuleMocked('bills')) {
+                  openDocumentPdf(`/api/v1/bills/${existing.id}/pdf`).catch(() =>
+                    pushToast({ title: 'PDF unavailable', message: 'Could not fetch the PDF from the server.', variant: 'error' })
+                  );
+                } else {
+                  window.print();
+                }
+              }}
               className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
             >
               <Download className="w-4 h-4" />

@@ -18,7 +18,7 @@ const redactedPaths = [
 
 const streams: pino.StreamEntry[] = [{ stream: process.stdout, level: 'trace' }];
 
-if (env.nodeEnv === 'development') {
+if (env.nodeEnv !== 'production') {
   const logDirectory = resolve(process.cwd(), 'logs');
   mkdirSync(logDirectory, { recursive: true });
   streams.push({

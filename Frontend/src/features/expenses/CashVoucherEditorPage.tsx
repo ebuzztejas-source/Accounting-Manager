@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CreditCard, Printer } from 'lucide-react';
+import { Check, CreditCard, Download, Printer } from 'lucide-react';
 import { getCashVoucher, saveCashVoucher, transitionVoucherStatus } from '../../api/expenses';
+import { openDocumentPdf } from '../../api/exports';
+import { isModuleMocked } from '../../api/client';
 import type { AttachmentItem } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AccountPicker } from '../../components/AccountPicker';
@@ -19,13 +21,14 @@ import { StatusChip } from '../../components/StatusChip';
 import { Stepper } from '../../components/Stepper';
 import { useToast } from '../../components/Toast';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
+import { useDeferredNavigate } from '../../components/useDeferredNavigate';
 import { formatDate, TODAY_ISO } from '../../lib/dates';
 import { formatTZS } from '../../lib/money';
 
 export function CashVoucherEditorPage() {
   const { id } = useParams();
   const isNew = !id || id === 'new';
-  const navigate = useNavigate();
+  const deferredNavigate = useDeferredNavigate();
   const qc = useQueryClient();
   const { companyId, can } = useAuth();
   const { pushToast } = useToast();
@@ -100,7 +103,7 @@ export function CashVoucherEditorPage() {
       await qc.invalidateQueries({ queryKey: ['cash-vouchers'] });
       await qc.invalidateQueries({ queryKey: ['cash-voucher', saved.id] });
       pushToast({ title: 'Cash voucher saved', message: saved.number, variant: 'success' });
-      if (isNew) navigate(`/cash-vouchers/${saved.id}`, { replace: true });
+      if (isNew) deferredNavigate(`/cash-vouchers/${saved.id}`, { replace: true });
     } catch (err) {
       setFormError(err);
     } finally {
@@ -148,6 +151,20 @@ export function CashVoucherEditorPage() {
               <Printer className="w-4 h-4" />
               Print Voucher
             </button>
+            {existing && !isModuleMocked('cash-vouchers') && (
+              <button
+                type="button"
+                onClick={() =>
+                  openDocumentPdf(`/api/v1/cash-vouchers/${existing.id}/pdf`).catch(() =>
+                    pushToast({ title: 'PDF unavailable', message: 'Could not fetch the PDF from the server.', variant: 'error' })
+                  )
+                }
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
+              >
+                <Download className="w-4 h-4" />
+                PDF
+              </button>
+            )}
             {existing && existing.status === 'draft' && can('approve_voucher') && (
               <button
                 type="button"

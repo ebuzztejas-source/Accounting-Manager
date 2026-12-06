@@ -1,8 +1,68 @@
 import { addMoney, cmpMoney, isPositiveMoney, subMoney, sumMoney } from '../lib/money';
-import { apiRequest } from './client';
+import { apiRequest, isModuleMocked } from './client';
+import { billViewToBill, lineItemToBackendItem, type BackendBillView } from './mappers';
 import { assertPermission, mockDelay, paginateKeyset, throwNotFound, throwValidationError } from './mock/helpers';
 import { appendAuditLog, mockDb, nextDocNumber } from './mock/store';
-import type { Bill, DocumentStatus, PaginationMeta, PaymentMade } from './types';
+import type { Bill, DocumentStatus, LineItem, PaginationMeta, PaymentMade } from './types';
+
+function billBody(p: Partial<Bill>): Record<string, unknown> {
+  return {
+    contactId: p.supplierId || null,
+    supplierBillNo: p.supplierBillNumber || null,
+    projectId: p.projectId || null,
+    siteId: p.siteId || null,
+    billDate: p.issueDate || null,
+    dueDate: p.dueDate || null,
+    currency: p.currency || 'TZS',
+    exchangeRate: '1',
+    notes: p.notes || null,
+    terms: p.terms || null,
+    items: (p.lineItems ?? []).map((li: LineItem) => ({
+      ...lineItemToBackendItem(li),
+      expenseAccountId: (li as LineItem & { expenseAccountId?: string }).expenseAccountId ?? null,
+    })),
+  };
+}
+
+interface BackendPaymentView {
+  id: string; companyId: string; number: string; direction: string;
+  contactId: string; contactName?: string | null;
+  accountId: string; accountName?: string | null;
+  paymentDate: string; amount: string; method: string;
+  reference: string | null; notes: string | null;
+  allocations?: { invoiceId: string | null; billId: string | null; invoiceNumber?: string | null; billNumber?: string | null; amount: string }[];
+}
+
+const PAY_METHOD_MAP: Record<string, PaymentMade['method']> = {
+  cash: 'cash', bank: 'bank_transfer', bank_transfer: 'bank_transfer',
+  cheque: 'cheque', mobile_money: 'mobile_money',
+};
+
+function paymentViewToMade(v: BackendPaymentView): PaymentMade {
+  return {
+    id: v.id,
+    companyId: v.companyId,
+    number: v.number,
+    supplierId: v.contactId,
+    supplierName: v.contactName ?? '',
+    date: v.paymentDate,
+    bankAccountId: v.accountId,
+    bankAccountName: v.accountName ?? '',
+    method: PAY_METHOD_MAP[v.method] ?? 'bank_transfer',
+    reference: v.reference ?? '',
+    amount: v.amount,
+    unallocatedAmount: '0.00',
+    allocations: (v.allocations ?? []).map((a) => ({
+      documentId: a.billId ?? a.invoiceId ?? '',
+      documentNumber: a.billNumber ?? a.invoiceNumber ?? '',
+      documentDate: '',
+      totalAmount: '0.00',
+      balanceBefore: '0.00',
+      allocatedAmount: a.amount,
+    })),
+    notes: v.notes ?? '',
+  };
+}
 
 export interface ListBillsParams {
   companyId: string;
@@ -14,9 +74,14 @@ export interface ListBillsParams {
 }
 
 export async function listBills(params: ListBillsParams): Promise<{ items: Bill[]; meta: PaginationMeta }> {
+  const statusParam = params.status && params.status !== 'all' ? `status=${params.status}&` : '';
   const res = await apiRequest<Bill[]>({
     method: 'GET',
-    url: `/api/v1/purchases/bills?status=${params.status ?? 'all'}`,
+    url: `/api/v1/bills?${statusParam}` +
+      `&q=${encodeURIComponent(params.search ?? '')}` +
+      `&limit=${params.limit ?? 50}` +
+      (params.cursor ? `&cursor=${encodeURIComponent(params.cursor)}` : ''),
+    mapResponse: (data) => (data as BackendBillView[]).map(billViewToBill),
     mockHandler: async () => {
       await mockDelay();
       let list = mockDb.bills.filter((b) => b.companyId === params.companyId);
@@ -41,7 +106,8 @@ export async function listBills(params: ListBillsParams): Promise<{ items: Bill[
 export async function getBill(id: string): Promise<Bill> {
   const res = await apiRequest<Bill>({
     method: 'GET',
-    url: `/api/v1/purchases/bills/${id}`,
+    url: `/api/v1/bills/${id}`,
+    mapResponse: (data) => billViewToBill(data as BackendBillView),
     mockHandler: async ({ requestId }) => {
       await mockDelay();
       const found = mockDb.bills.find((b) => b.id === id);
@@ -75,9 +141,11 @@ export async function saveBill(
   payload: Partial<Bill> & { id?: string; postNow?: boolean }
 ): Promise<Bill> {
   const res = await apiRequest<Bill>({
-    method: payload.id ? 'PUT' : 'POST',
-    url: payload.id ? `/api/v1/purchases/bills/${payload.id}` : '/api/v1/purchases/bills',
+    method: payload.id ? 'PATCH' : 'POST',
+    url: payload.id ? `/api/v1/bills/${payload.id}` : '/api/v1/bills',
     body: payload,
+    mapRequest: (b) => billBody(b as Partial<Bill>),
+    mapResponse: (data) => billViewToBill(data as BackendBillView),
     financialDocument: true,
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
@@ -150,13 +218,22 @@ export async function saveBill(
       return { data: created };
     },
   });
-  return res.data;
+  const saved = res.data;
+  if (payload.postNow && !isModuleMocked('bills') && saved?.id && saved.status === 'draft') {
+    const posted = await apiRequest<Bill>({
+      method: 'POST',
+      url: `/api/v1/bills/${saved.id}/post`,
+      mapResponse: (data) => billViewToBill(data as BackendBillView),
+    });
+    return posted.data;
+  }
+  return saved;
 }
 
 export async function voidBill(id: string, reason: string): Promise<Bill> {
   const res = await apiRequest<Bill>({
     method: 'POST',
-    url: `/api/v1/purchases/bills/${id}/void`,
+    url: `/api/v1/bills/${id}/void`,
     body: { reason },
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
@@ -187,7 +264,8 @@ export async function voidBill(id: string, reason: string): Promise<Bill> {
 export async function listPaymentsMade(companyId: string): Promise<PaymentMade[]> {
   const res = await apiRequest<PaymentMade[]>({
     method: 'GET',
-    url: `/api/v1/purchases/payments?companyId=${companyId}`,
+    url: `/api/v1/payments?direction=paid&limit=200`,
+    mapResponse: (data) => (data as BackendPaymentView[]).map(paymentViewToMade),
     mockHandler: async () => {
       await mockDelay();
       return { data: mockDb.paymentsMade.filter((p) => p.companyId === companyId) };
@@ -202,8 +280,25 @@ export async function recordPaymentMade(
 ): Promise<PaymentMade> {
   const res = await apiRequest<PaymentMade>({
     method: 'POST',
-    url: '/api/v1/purchases/payments',
+    url: '/api/v1/payments',
     body: payload,
+    mapRequest: (b) => {
+      const p = b as Omit<PaymentMade, 'id' | 'companyId' | 'number'>;
+      return {
+        direction: 'paid',
+        contactId: p.supplierId || null,
+        accountId: p.bankAccountId || null,
+        paymentDate: p.date || null,
+        amount: p.amount,
+        method: p.method === 'bank_transfer' ? 'bank' : p.method,
+        reference: p.reference || null,
+        notes: p.notes || null,
+        allocations: (p.allocations ?? [])
+          .filter((a) => isPositiveMoney(a.allocatedAmount))
+          .map((a) => ({ billId: a.documentId, amount: a.allocatedAmount })),
+      };
+    },
+    mapResponse: (data) => paymentViewToMade(data as BackendPaymentView),
     financialDocument: true,
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();

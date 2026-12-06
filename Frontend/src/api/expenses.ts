@@ -1,7 +1,109 @@
 import { apiRequest } from './client';
 import { assertPermission, mockDelay, paginateKeyset, throwNotFound } from './mock/helpers';
 import { appendAuditLog, mockDb, nextDocNumber } from './mock/store';
-import type { CashVoucher, Expense, PaginationMeta, VoucherStatus } from './types';
+import type { AttachmentItem, CashVoucher, Expense, PaginationMeta, VoucherStatus } from './types';
+
+interface BackendExpenseView {
+  id: string; companyId: string; number: string;
+  expenseDate: string;
+  payeeContactId: string | null; payeeContactName?: string | null; payeeName: string | null;
+  expenseAccountId: string; expenseAccountCode?: string | null; expenseAccountName?: string | null;
+  paidFromAccountId: string; paidFromAccountCode?: string | null; paidFromAccountName?: string | null;
+  projectId: string | null; siteId: string | null;
+  amount: string; taxAmount: string; total: string;
+  method: string; reference: string | null; description: string | null;
+  status: string; voidReason: string | null; createdAt?: string;
+}
+
+interface BackendVoucherView {
+  id: string; companyId: string; voucherNo: string; voucherDate: string;
+  payeeName: string; purpose: string; amount: string;
+  projectId: string | null; projectName?: string | null;
+  siteId: string | null; siteName?: string | null;
+  status: string; approvedBy?: string | null; approvedAt?: string | null;
+  expenseId: string | null; createdAt?: string;
+}
+
+const EXP_STATUS_MAP: Record<string, VoucherStatus> = {
+  draft: 'draft', posted: 'paid', void: 'void',
+};
+
+function expenseViewToExpense(v: BackendExpenseView): Expense {
+  return {
+    id: v.id,
+    companyId: v.companyId,
+    number: v.number,
+    date: v.expenseDate,
+    supplierId: v.payeeContactId ?? undefined,
+    supplierName: v.payeeContactName ?? v.payeeName ?? '',
+    projectId: v.projectId ?? '',
+    projectName: '',
+    siteId: v.siteId ?? undefined,
+    siteName: undefined,
+    accountId: v.expenseAccountId,
+    accountName: v.expenseAccountName ?? '',
+    paidFromAccountId: v.paidFromAccountId,
+    description: v.description ?? '',
+    subtotal: v.amount,
+    vatAmount: v.taxAmount,
+    total: v.total,
+    status: EXP_STATUS_MAP[v.status] ?? 'draft',
+    receiptAttachment: null,
+    notes: '',
+  };
+}
+
+function voucherViewToVoucher(v: BackendVoucherView): CashVoucher {
+  return {
+    id: v.id,
+    companyId: v.companyId,
+    number: v.voucherNo,
+    date: v.voucherDate,
+    payeeName: v.payeeName,
+    projectId: v.projectId ?? '',
+    projectName: v.projectName ?? '',
+    siteId: v.siteId ?? undefined,
+    siteName: v.siteName ?? undefined,
+    accountId: '',
+    accountName: '',
+    purpose: v.purpose,
+    amount: v.amount,
+    status: (v.status as VoucherStatus) ?? 'draft',
+    preparedBy: '',
+    approvedBy: v.approvedBy ?? undefined,
+    approvedAt: typeof v.approvedAt === 'string' ? v.approvedAt : undefined,
+    receiptAttachment: null as AttachmentItem | null,
+    notes: '',
+  };
+}
+
+function expenseBody(p: Partial<Expense>): Record<string, unknown> {
+  return {
+    expenseDate: p.date || null,
+    payeeContactId: p.supplierId || null,
+    payeeName: p.supplierName || null,
+    expenseAccountId: p.accountId || null,
+    paidFromAccountId: p.paidFromAccountId || null,
+    projectId: p.projectId || null,
+    siteId: p.siteId || null,
+    amount: p.subtotal || null,
+    taxAmount: p.vatAmount || null,
+    method: 'cash',
+    reference: null,
+    description: p.description || null,
+  };
+}
+
+function voucherBody(p: Partial<CashVoucher>): Record<string, unknown> {
+  return {
+    payeeName: p.payeeName || null,
+    purpose: p.purpose || null,
+    amount: p.amount || null,
+    voucherDate: p.date || null,
+    projectId: p.projectId || null,
+    siteId: p.siteId || null,
+  };
+}
 
 export interface ListExpensesParams {
   companyId: string;
@@ -13,9 +115,14 @@ export interface ListExpensesParams {
 }
 
 export async function listExpenses(params: ListExpensesParams): Promise<{ items: Expense[]; meta: PaginationMeta }> {
+  const statusParam = params.status && params.status !== 'all' ? `status=${params.status}&` : '';
   const res = await apiRequest<Expense[]>({
     method: 'GET',
-    url: `/api/v1/expenses?status=${params.status ?? 'all'}`,
+    url: `/api/v1/expenses?${statusParam}` +
+      `&q=${encodeURIComponent(params.search ?? '')}` +
+      `&limit=${params.limit ?? 50}` +
+      (params.cursor ? `&cursor=${encodeURIComponent(params.cursor)}` : ''),
+    mapResponse: (data) => (data as BackendExpenseView[]).map(expenseViewToExpense),
     mockHandler: async () => {
       await mockDelay();
       let list = mockDb.expenses.filter((e) => e.companyId === params.companyId);
@@ -41,6 +148,7 @@ export async function getExpense(id: string): Promise<Expense> {
   const res = await apiRequest<Expense>({
     method: 'GET',
     url: `/api/v1/expenses/${id}`,
+    mapResponse: (data) => expenseViewToExpense(data as BackendExpenseView),
     mockHandler: async ({ requestId }) => {
       await mockDelay();
       const found = mockDb.expenses.find((e) => e.id === id);
@@ -53,9 +161,11 @@ export async function getExpense(id: string): Promise<Expense> {
 
 export async function saveExpense(companyId: string, payload: Partial<Expense> & { id?: string }): Promise<Expense> {
   const res = await apiRequest<Expense>({
-    method: payload.id ? 'PUT' : 'POST',
+    method: payload.id ? 'PATCH' : 'POST',
     url: payload.id ? `/api/v1/expenses/${payload.id}` : '/api/v1/expenses',
     body: payload,
+    mapRequest: (b) => expenseBody(b as Partial<Expense>),
+    mapResponse: (data) => expenseViewToExpense(data as BackendExpenseView),
     financialDocument: true,
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
@@ -98,7 +208,8 @@ export async function saveExpense(companyId: string, payload: Partial<Expense> &
 export async function transitionExpenseStatus(id: string, nextStatus: VoucherStatus): Promise<Expense> {
   const res = await apiRequest<Expense>({
     method: 'POST',
-    url: `/api/v1/expenses/${id}/${nextStatus}`,
+    url: `/api/v1/expenses/${id}/${nextStatus === 'void' ? 'void' : 'post'}`,
+    mapResponse: (data) => expenseViewToExpense(data as BackendExpenseView),
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
       if (nextStatus === 'approved') assertPermission(role, 'approve_voucher', requestId);
@@ -133,9 +244,14 @@ export async function transitionExpenseStatus(id: string, nextStatus: VoucherSta
 }
 
 export async function listCashVouchers(params: ListExpensesParams): Promise<{ items: CashVoucher[]; meta: PaginationMeta }> {
+  const statusParam = params.status && params.status !== 'all' ? `status=${params.status}&` : '';
   const res = await apiRequest<CashVoucher[]>({
     method: 'GET',
-    url: `/api/v1/cash-vouchers?status=${params.status ?? 'all'}`,
+    url: `/api/v1/cash-vouchers?${statusParam}` +
+      `&q=${encodeURIComponent(params.search ?? '')}` +
+      `&limit=${params.limit ?? 50}` +
+      (params.cursor ? `&cursor=${encodeURIComponent(params.cursor)}` : ''),
+    mapResponse: (data) => (data as BackendVoucherView[]).map(voucherViewToVoucher),
     mockHandler: async () => {
       await mockDelay();
       let list = mockDb.vouchers.filter((v) => v.companyId === params.companyId);
@@ -161,6 +277,7 @@ export async function getCashVoucher(id: string): Promise<CashVoucher> {
   const res = await apiRequest<CashVoucher>({
     method: 'GET',
     url: `/api/v1/cash-vouchers/${id}`,
+    mapResponse: (data) => voucherViewToVoucher(data as BackendVoucherView),
     mockHandler: async ({ requestId }) => {
       await mockDelay();
       const found = mockDb.vouchers.find((v) => v.id === id);
@@ -176,9 +293,11 @@ export async function saveCashVoucher(
   payload: Partial<CashVoucher> & { id?: string }
 ): Promise<CashVoucher> {
   const res = await apiRequest<CashVoucher>({
-    method: payload.id ? 'PUT' : 'POST',
+    method: payload.id ? 'PATCH' : 'POST',
     url: payload.id ? `/api/v1/cash-vouchers/${payload.id}` : '/api/v1/cash-vouchers',
     body: payload,
+    mapRequest: (b) => voucherBody(b as Partial<CashVoucher>),
+    mapResponse: (data) => voucherViewToVoucher(data as BackendVoucherView),
     financialDocument: true,
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
@@ -219,7 +338,8 @@ export async function saveCashVoucher(
 export async function transitionVoucherStatus(id: string, nextStatus: VoucherStatus): Promise<CashVoucher> {
   const res = await apiRequest<CashVoucher>({
     method: 'POST',
-    url: `/api/v1/cash-vouchers/${id}/${nextStatus}`,
+    url: `/api/v1/cash-vouchers/${id}/${nextStatus === 'approved' ? 'approve' : nextStatus === 'paid' ? 'pay' : nextStatus}`,
+    mapResponse: (data) => voucherViewToVoucher(data as BackendVoucherView),
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
       if (nextStatus === 'approved') assertPermission(role, 'approve_voucher', requestId);

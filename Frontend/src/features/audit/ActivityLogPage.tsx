@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Eye } from 'lucide-react';
-import { listAuditLogs } from '../../api/audit';
+import { auditEntityTypeFor, getEntityHistory, listAuditLogs } from '../../api/audit';
 import type { AuditLogEntry } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
@@ -40,6 +40,15 @@ export function ActivityLogPage() {
         date: dateFilter || undefined,
       }),
     enabled: !!companyId,
+  });
+
+  // Entity history powers the diff drawer — GET /audit/history/:type/:id
+  const historyQuery = useQuery({
+    queryKey: ['audit-history', selected?.recordType, selected?.recordId],
+    queryFn: () =>
+      getEntityHistory(auditEntityTypeFor(selected!.recordType), selected!.recordId),
+    enabled: !!selected?.recordId && !!selected.recordType,
+    retry: 1,
   });
 
   const columns: DataTableColumn<AuditLogEntry>[] = [
@@ -200,7 +209,15 @@ export function ActivityLogPage() {
               <h3 className="text-xs font-semibold uppercase tracking-wide text-[#64748B] mb-2">
                 Field Changes
               </h3>
-              {selected.changes.length === 0 ? (
+              {historyQuery.isLoading ? (
+                <div className="text-sm text-[#64748B] py-4 border border-[#E2E8F0] rounded-[6px] text-center">
+                  Loading change history…
+                </div>
+              ) : historyQuery.error ? (
+                <div className="text-sm text-[#B91C1C] py-4 border border-red-200 bg-red-50/40 rounded-[6px] text-center">
+                  Could not load the entity history.
+                </div>
+              ) : selected.changes.length === 0 ? (
                 <div className="text-sm text-[#64748B] py-4 border border-[#E2E8F0] rounded-[6px] text-center">
                   No field-level diff recorded for this event.
                 </div>
@@ -227,6 +244,26 @@ export function ActivityLogPage() {
                 </div>
               )}
             </div>
+
+            {(historyQuery.data?.length ?? 0) > 1 && (
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-[#64748B] mb-2">
+                  History for this record
+                </h3>
+                <div className="border border-[#E2E8F0] rounded-[6px] divide-y divide-[#E2E8F0]">
+                  {historyQuery.data!.map((h) => (
+                    <div key={h.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-[#0F172A] capitalize">
+                        {h.action.replace(/_/g, ' ')}
+                      </span>
+                      <span className="text-[11px] text-[#64748B] tabular-nums">
+                        {h.userName} · {formatDateTime(h.timestamp)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Drawer>

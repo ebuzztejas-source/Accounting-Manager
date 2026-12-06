@@ -1,35 +1,82 @@
 import { addMoney, cmpMoney, subMoney, sumMoney } from '../lib/money';
-import { apiRequest } from './client';
+import { apiRequest, ApiClientError } from './client';
+import {
+  accountViewToAccount,
+  journalViewToJournalEntry,
+  ledgerLineToLedgerRow,
+  type BackendAccountView,
+  type BackendJournalEntryView,
+  type BackendLedgerLineView,
+} from './mappers';
 import { assertPermission, mockDelay, throwNotFound, throwValidationError } from './mock/helpers';
 import { appendAuditLog, mockDb, nextDocNumber } from './mock/store';
-import type { Account, JournalEntry, LedgerRow } from './types';
+import type { Account, ApiResponse, JournalEntry, LedgerRow } from './types';
 
-export async function listAccounts(companyId: string): Promise<Account[]> {
-  const res = await apiRequest<Account[]>({
-    method: 'GET',
-    url: `/api/v1/accounting/accounts?companyId=${companyId}`,
-    mockHandler: async () => {
-      await mockDelay();
-      const list = mockDb.accounts
-        .filter((a) => a.companyId === companyId)
-        .sort((a, b) => a.code.localeCompare(b.code));
-      return { data: list };
-    },
-  });
-  return res.data;
+export interface ListAccountsParams {
+  search?: string;
+  active?: boolean;
+  cursor?: string | null;
+  limit?: number;
+}
+
+export async function listAccounts(companyId: string, params: ListAccountsParams = {}): Promise<Account[]> {
+  const all: Account[] = [];
+  let cursor: string | null = params.cursor ?? null;
+  do {
+    const res = await apiRequest<Account[], ListAccountsParams>({
+      method: 'GET',
+      url:
+        `/api/v1/accounts?limit=${params.limit ?? 200}` +
+        (params.search?.trim() ? `&q=${encodeURIComponent(params.search.trim())}` : '') +
+        (params.active !== undefined ? `&active=${params.active}` : '') +
+        (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      mapResponse: (data) => (data as BackendAccountView[]).map(accountViewToAccount),
+      mockHandler: async () => {
+        await mockDelay();
+        let list = mockDb.accounts.filter((a) => a.companyId === companyId);
+        if (params.active !== undefined) list = list.filter((a) => a.active === params.active);
+        if (params.search?.trim()) {
+          const q = params.search.trim().toLowerCase();
+          list = list.filter((a) => a.code.toLowerCase().includes(q) || a.name.toLowerCase().includes(q));
+        }
+        list = [...list].sort((a, b) => a.code.localeCompare(b.code));
+        return { data: list, meta: { nextCursor: null } };
+      },
+    });
+    all.push(...res.data);
+    cursor = res.meta?.nextCursor ?? null;
+  } while (cursor);
+  return all;
+}
+
+type AccountPayload = Omit<Account, 'companyId' | 'balance' | 'id'> & { id?: string };
+
+function accountToBackendBody(p: AccountPayload): Record<string, unknown> {
+  return {
+    code: p.code,
+    name: p.name,
+    type: p.type,
+    subtype: p.subType || null,
+    parentId: null,
+    isSystem: p.system ?? false,
+    isActive: p.active,
+    description: null,
+  };
 }
 
 export async function saveAccount(
   companyId: string,
-  payload: Omit<Account, 'companyId' | 'balance' | 'id'> & { id?: string }
+  payload: AccountPayload
 ): Promise<Account> {
-  const res = await apiRequest<Account>({
-    method: payload.id ? 'PUT' : 'POST',
-    url: payload.id ? `/api/v1/accounting/accounts/${payload.id}` : '/api/v1/accounting/accounts',
+  const res = await apiRequest<Account, AccountPayload>({
+    method: payload.id ? 'PATCH' : 'POST',
+    url: payload.id ? `/api/v1/accounts/${payload.id}` : '/api/v1/accounts',
     body: payload,
+    mapRequest: (b) => accountToBackendBody(b),
+    mapResponse: (data) => accountViewToAccount(data as BackendAccountView),
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
-      assertPermission(role, 'edit_journal', requestId);
+      assertPermission(role, 'manage_settings', requestId);
       if (payload.id) {
         const idx = mockDb.accounts.findIndex((a) => a.id === payload.id);
         if (idx < 0) throwNotFound('Account', payload.id, requestId);
@@ -49,22 +96,66 @@ export async function saveAccount(
   return res.data;
 }
 
-export async function listJournalEntries(companyId: string): Promise<JournalEntry[]> {
-  const res = await apiRequest<JournalEntry[]>({
-    method: 'GET',
-    url: `/api/v1/accounting/journals?companyId=${companyId}`,
-    mockHandler: async () => {
+export async function deleteAccount(id: string): Promise<void> {
+  await apiRequest<unknown>({
+    method: 'DELETE',
+    url: `/api/v1/accounts/${id}`,
+    mockHandler: async ({ role, requestId }) => {
       await mockDelay();
-      return { data: mockDb.journals.filter((j) => j.companyId === companyId) };
+      assertPermission(role, 'manage_settings', requestId);
+      const idx = mockDb.accounts.findIndex((a) => a.id === id);
+      if (idx < 0) throwNotFound('Account', id, requestId);
+      if (mockDb.accounts[idx].system) {
+        throwValidationError('System accounts cannot be deleted', requestId, { id: 'System account' });
+      }
+      const hasLines = mockDb.journals?.some((j) =>
+        (j.lines ?? []).some((l) => l.accountId === id)
+      );
+      if (hasLines) {
+        throw new ApiClientError(409, {
+          code: 'CONFLICT',
+          message: 'Accounts with ledger lines cannot be deleted; deactivate it instead.',
+          requestId,
+          layer: 'service',
+        });
+      }
+      mockDb.accounts.splice(idx, 1);
+      return { data: null };
     },
   });
-  return res.data;
+}
+
+export async function listJournalEntries(companyId: string): Promise<JournalEntry[]> {
+  const all: JournalEntry[] = [];
+  let cursor: string | null = null;
+  do {
+    const res = await apiRequest<JournalEntry[], Record<string, string>>({
+      method: 'GET',
+      url:
+        `/api/v1/journal-entries?limit=200` +
+        (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      mapResponse: (data) => {
+        const list = Array.isArray(data) ? data : (data as { entries?: BackendJournalEntryView[] }).entries ?? [];
+        return list.map(journalViewToJournalEntry);
+      },
+      mockHandler: async () => {
+        await mockDelay();
+        return { data: mockDb.journals.filter((j) => j.companyId === companyId) };
+      },
+    });
+    all.push(...res.data);
+    const raw = res as unknown as { meta?: { nextCursor?: string | null } };
+    cursor = raw.meta?.nextCursor ?? null;
+    if (!cursor) break;
+  } while (true);
+  return all;
 }
 
 export async function getJournalEntry(id: string): Promise<JournalEntry> {
-  const res = await apiRequest<JournalEntry>({
+  const res = await apiRequest<JournalEntry, BackendJournalEntryView>({
     method: 'GET',
-    url: `/api/v1/accounting/journals/${id}`,
+    url: `/api/v1/journal-entries/${id}`,
+    mapResponse: (data) => journalViewToJournalEntry(data as unknown as BackendJournalEntryView),
     mockHandler: async ({ requestId }) => {
       await mockDelay();
       const found = mockDb.journals.find((j) => j.id === id);
@@ -80,9 +171,24 @@ export async function saveJournalEntry(
   payload: Partial<JournalEntry> & { id?: string; postNow?: boolean }
 ): Promise<JournalEntry> {
   const res = await apiRequest<JournalEntry>({
-    method: payload.id ? 'PUT' : 'POST',
-    url: payload.id ? `/api/v1/accounting/journals/${payload.id}` : '/api/v1/accounting/journals',
+    method: 'POST',
+    url: '/api/v1/journal-entries',
     body: payload,
+    mapRequest: (p) => {
+      const pl = p as Partial<JournalEntry> & { postNow?: boolean };
+      return {
+        date: pl.date,
+        memo: [pl.reference, pl.memo].filter(Boolean).join(' — ') || undefined,
+        lines: (pl.lines ?? []).map((l) => ({
+          account: l.accountId,
+          debit: l.debit,
+          credit: l.credit,
+          description: l.description || undefined,
+          projectId: l.projectId || undefined,
+        })),
+      };
+    },
+    mapResponse: (data) => journalViewToJournalEntry(data as unknown as BackendJournalEntryView),
     financialDocument: true,
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
@@ -136,7 +242,9 @@ export async function saveJournalEntry(
 export async function reverseJournalEntry(id: string): Promise<JournalEntry> {
   const res = await apiRequest<JournalEntry>({
     method: 'POST',
-    url: `/api/v1/accounting/journals/${id}/reverse`,
+    url: `/api/v1/journal-entries/${id}/reverse`,
+    body: { date: new Date().toISOString().slice(0, 10), reason: 'Reversal' },
+    mapResponse: (data) => journalViewToJournalEntry(data as unknown as BackendJournalEntryView),
     financialDocument: true,
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
@@ -192,15 +300,51 @@ export interface LedgerQuery {
   toDate?: string;
 }
 
+const LEDGER_ENDPOINTS: Record<LedgerQuery['entityType'], (id: string) => string> = {
+  account: (id) => `/api/v1/ledger/accounts/${id}`,
+  client: (id) => `/api/v1/ledger/contacts/${id}`,
+  supplier: (id) => `/api/v1/ledger/contacts/${id}`,
+  project: (id) => `/api/v1/ledger/projects/${id}`,
+};
+
 export async function getLedgerStatement(query: LedgerQuery): Promise<{
   openingBalance: string;
   closingBalance: string;
   rows: LedgerRow[];
 }> {
-  const res = await apiRequest<{ openingBalance: string; closingBalance: string; rows: LedgerRow[] }>({
-    method: 'GET',
-    url: `/api/v1/accounting/ledger?type=${query.entityType}&id=${query.entityId}`,
-    mockHandler: async () => {
+  const rows: LedgerRow[] = [];
+  let openingBalance = '0.00';
+  let closingBalance = '0.00';
+  let cursor: string | null = null;
+  do {
+    const res: ApiResponse<{
+      openingBalance: string;
+      closingBalance: string;
+      rows: LedgerRow[];
+    }> = await apiRequest<{
+      openingBalance: string;
+      closingBalance: string;
+      rows: LedgerRow[];
+    }, { from?: string; to?: string; limit?: number; cursor?: string }>({
+      method: 'GET',
+      url: `${LEDGER_ENDPOINTS[query.entityType](query.entityId)}?limit=500` +
+        (query.fromDate ? `&from=${query.fromDate}` : '') +
+        (query.toDate ? `&to=${query.toDate}` : '') +
+        (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      mapResponse: (data) => {
+        const d = data as {
+          openingBalance?: string;
+          lines?: BackendLedgerLineView[];
+          nextCursor?: string | null;
+        };
+        const pageRows = (d.lines ?? []).map(ledgerLineToLedgerRow);
+        return {
+          openingBalance: d.openingBalance ?? '0.00',
+          closingBalance: pageRows.length > 0 ? pageRows[pageRows.length - 1].runningBalance : (d.openingBalance ?? '0.00'),
+          rows: pageRows,
+        };
+      },
+      mockHandler: async () => {
       await mockDelay();
       const rawRows: Omit<LedgerRow, 'runningBalance'>[] = [];
       let opening = '0.00';
@@ -345,7 +489,12 @@ export async function getLedgerStatement(query: LedgerQuery): Promise<{
       });
 
       return { data: { openingBalance: opening, closingBalance: running, rows } };
-    },
-  });
-  return res.data;
+      },
+    });
+    if (rows.length === 0) openingBalance = res.data.openingBalance;
+    closingBalance = res.data.closingBalance;
+    rows.push(...res.data.rows);
+    cursor = (res as unknown as { meta?: { nextCursor?: string | null } }).meta?.nextCursor ?? null;
+  } while (cursor);
+  return { openingBalance, closingBalance, rows };
 }

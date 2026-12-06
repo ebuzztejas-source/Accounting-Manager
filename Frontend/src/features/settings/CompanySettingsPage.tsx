@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Lock, Save, Upload } from 'lucide-react';
-import { getActiveCompany, updateCompanySettings } from '../../api/companies';
+import {
+  getActiveCompany,
+  updateCompanySettings,
+  uploadCompanyImage,
+  validateCompanyImage,
+  type CompanyImageKind,
+} from '../../api/companies';
 import type { Company } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -17,13 +23,17 @@ export function CompanySettingsPage() {
   const qc = useQueryClient();
 
   const { data: company, isLoading, error, refetch } = useQuery({
-    queryKey: ['company', companyId],
+    queryKey: [companyId, 'company'],
     queryFn: () => getActiveCompany(companyId || 'comp-mlima'),
     enabled: !!companyId,
   });
 
   const [form, setForm] = useState<Partial<Company>>({});
   const [lockConfirmOpen, setLockConfirmOpen] = useState(false);
+  const [lockReason, setLockReason] = useState('');
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [letterheadFile, setLetterheadFile] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<Partial<Record<CompanyImageKind, number>>>({});
 
   useEffect(() => {
     if (company) {
@@ -45,10 +55,27 @@ export function CompanySettingsPage() {
   }, [company]);
 
   const saveMutation = useMutation({
-    mutationFn: (patch: Partial<Company>) =>
-      updateCompanySettings(companyId || 'comp-mlima', patch),
+    mutationFn: async (patch: Partial<Company> & { lockReason?: string | null }) => {
+      const cid = companyId || 'comp-mlima';
+      if (logoFile) {
+        setUploadProgress((p) => ({ ...p, logo: 0 }));
+        await uploadCompanyImage(cid, 'logo', logoFile, (pct) =>
+          setUploadProgress((p) => ({ ...p, logo: pct }))
+        );
+      }
+      if (letterheadFile) {
+        setUploadProgress((p) => ({ ...p, letterhead: 0 }));
+        await uploadCompanyImage(cid, 'letterhead', letterheadFile, (pct) =>
+          setUploadProgress((p) => ({ ...p, letterhead: pct }))
+        );
+      }
+      setUploadProgress({});
+      return updateCompanySettings(cid, patch);
+    },
     onSuccess: (updated) => {
-      qc.invalidateQueries({ queryKey: ['company', companyId] });
+      setLogoFile(null);
+      setLetterheadFile(null);
+      qc.invalidateQueries({ queryKey: [companyId, 'company'] });
       qc.invalidateQueries({ queryKey: ['companies'] });
       setLockConfirmOpen(false);
       pushToast({
@@ -72,39 +99,57 @@ export function CompanySettingsPage() {
     field: 'logoDataUrl' | 'letterheadDataUrl'
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setForm((prev) => ({ ...prev, [field]: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
+    const kind: CompanyImageKind = field === 'logoDataUrl' ? 'logo' : 'letterhead';
+    const invalid = validateCompanyImage(kind, file);
+    if (invalid) {
+      pushToast({ title: `${kind === 'logo' ? 'Logo' : 'Letterhead'} rejected`, message: invalid, variant: 'error' });
+      return;
+    }
+    const preview = URL.createObjectURL(file);
+    setForm((prev) => ({ ...prev, [field]: preview }));
+    if (kind === 'logo') setLogoFile(file);
+    else setLetterheadFile(file);
   };
 
   const canManage = can('manage_settings');
   const canLock = can('lock_period');
 
+  const nextLock = form.periodLockDate ? form.periodLockDate : null;
+  const prevLock = company?.periodLockDate ?? null;
+  const lockChanged = nextLock !== prevLock;
+  const movingBackward = Boolean(nextLock && prevLock && nextLock < prevLock);
+  const reasonRequired = movingBackward;
+
+  const buildPatch = () => ({
+    name: form.name,
+    tin: form.tin,
+    vrn: form.vrn,
+    address: form.address,
+    city: form.city,
+    phone: form.phone,
+    email: form.email,
+    baseCurrency: form.baseCurrency,
+    defaultVatRate: form.defaultVatRate,
+    logoDataUrl: form.logoDataUrl,
+    letterheadDataUrl: form.letterheadDataUrl,
+  });
+
   const handleSave = () => {
-    const nextLock = form.periodLockDate ? form.periodLockDate : null;
-    const prevLock = company?.periodLockDate ?? null;
-    if (nextLock !== prevLock) {
+    if (lockChanged) {
+      if (reasonRequired && !lockReason.trim()) {
+        pushToast({
+          title: 'Reason required',
+          message: 'Moving the lock date backwards requires a reason.',
+          variant: 'error',
+        });
+        return;
+      }
       setLockConfirmOpen(true);
       return;
     }
-    saveMutation.mutate({
-      name: form.name,
-      tin: form.tin,
-      vrn: form.vrn,
-      address: form.address,
-      city: form.city,
-      phone: form.phone,
-      email: form.email,
-      baseCurrency: form.baseCurrency,
-      defaultVatRate: form.defaultVatRate,
-      logoDataUrl: form.logoDataUrl,
-      letterheadDataUrl: form.letterheadDataUrl,
-    });
+    saveMutation.mutate(buildPatch());
   };
 
   if (isLoading) return <TableSkeleton rows={6} cols={2} />;
@@ -251,16 +296,21 @@ export function CompanySettingsPage() {
                     <div className="text-xs text-[#64748B] mb-2">No custom logo uploaded</div>
                   )}
                   {canManage && (
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1E5AA8] bg-white border border-[#E2E8F0] rounded-[6px] cursor-pointer hover:bg-slate-50">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Upload Logo</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => handleImageUpload(e, 'logoDataUrl')}
-                        className="sr-only"
-                      />
-                    </label>
+                    <>
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1E5AA8] bg-white border border-[#E2E8F0] rounded-[6px] cursor-pointer hover:bg-slate-50">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Upload Logo</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg"
+                          onChange={(e) => handleImageUpload(e, 'logoDataUrl')}
+                          className="sr-only"
+                        />
+                      </label>
+                      {uploadProgress.logo !== undefined && uploadProgress.logo < 100 && (
+                        <div className="text-[11px] text-[#1E5AA8] mt-1">Uploading logo… {uploadProgress.logo}%</div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -278,16 +328,21 @@ export function CompanySettingsPage() {
                     <div className="text-xs text-[#64748B] mb-2">Using standard clean text letterhead</div>
                   )}
                   {canManage && (
-                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1E5AA8] bg-white border border-[#E2E8F0] rounded-[6px] cursor-pointer hover:bg-slate-50">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Upload Letterhead</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => handleImageUpload(e, 'letterheadDataUrl')}
-                        className="sr-only"
-                      />
-                    </label>
+                    <>
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1E5AA8] bg-white border border-[#E2E8F0] rounded-[6px] cursor-pointer hover:bg-slate-50">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Upload Letterhead</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,application/pdf"
+                          onChange={(e) => handleImageUpload(e, 'letterheadDataUrl')}
+                          className="sr-only"
+                        />
+                      </label>
+                      {uploadProgress.letterhead !== undefined && uploadProgress.letterhead < 100 && (
+                        <div className="text-[11px] text-[#1E5AA8] mt-1">Uploading letterhead… {uploadProgress.letterhead}%</div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -348,6 +403,21 @@ export function CompanySettingsPage() {
               value={form.periodLockDate ?? ''}
               onChange={(val) => setForm((p) => ({ ...p, periodLockDate: val }))}
             />
+            {lockChanged && reasonRequired && (
+              <div>
+                <label htmlFor="lock-reason" className="block text-xs font-medium text-[#0F172A] mb-1">
+                  Reason for moving lock date backwards *
+                </label>
+                <input
+                  id="lock-reason"
+                  type="text"
+                  value={lockReason}
+                  onChange={(e) => setLockReason(e.target.value)}
+                  placeholder="e.g. Correction for April VAT filing error"
+                  className="w-full h-9 px-2.5 text-sm border border-[#E2E8F0] rounded-[6px]"
+                />
+              </div>
+            )}
             {!canLock && (
               <p className="text-[11px] text-[#B45309]">
                 Only Owner or Senior Accountant can modify the period lock date.
@@ -366,19 +436,18 @@ export function CompanySettingsPage() {
         loading={saveMutation.isPending}
         onCancel={() => setLockConfirmOpen(false)}
         onConfirm={() => {
+          if (reasonRequired && !lockReason.trim()) {
+            pushToast({
+              title: 'Reason required',
+              message: 'Moving the lock date backwards requires a reason.',
+              variant: 'error',
+            });
+            return;
+          }
           saveMutation.mutate({
-            name: form.name,
-            tin: form.tin,
-            vrn: form.vrn,
-            address: form.address,
-            city: form.city,
-            phone: form.phone,
-            email: form.email,
-            baseCurrency: form.baseCurrency,
-            defaultVatRate: form.defaultVatRate,
-            periodLockDate: form.periodLockDate ? form.periodLockDate : null,
-            logoDataUrl: form.logoDataUrl,
-            letterheadDataUrl: form.letterheadDataUrl,
+            ...buildPatch(),
+            periodLockDate: nextLock,
+            ...(lockChanged ? { lockReason: lockReason.trim() || null } : {}),
           });
         }}
       />

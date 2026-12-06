@@ -63,7 +63,7 @@ export function LoginPage() {
             <Building className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-[#0F172A]">TAS Accounting</h1>
+            <h1 className="text-lg font-semibold text-[#0F172A]">Accounting Manager</h1>
             <p className="text-xs text-[#64748B]">Construction Accounting & Tax Compliance</p>
           </div>
         </div>

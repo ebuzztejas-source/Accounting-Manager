@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CreditCard, Download, Printer } from 'lucide-react';
 import { getInvoice, saveInvoice, voidInvoice } from '../../api/sales';
+import { openDocumentPdf } from '../../api/exports';
+import { isModuleMocked } from '../../api/client';
 import type { AttachmentItem, Invoice, LineItem } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AttachmentDropzone } from '../../components/AttachmentDropzone';
@@ -21,6 +23,7 @@ import { StatusTimeline } from '../../components/StatusTimeline';
 import { useToast } from '../../components/Toast';
 import { TotalsBox } from '../../components/TotalsBox';
 import { UnsavedChangesGuard } from '../../components/UnsavedChangesGuard';
+import { useDeferredNavigate } from '../../components/useDeferredNavigate';
 import { TODAY_ISO } from '../../lib/dates';
 import { subMoney, sumMoney } from '../../lib/money';
 
@@ -28,6 +31,7 @@ export function InvoiceEditorPage() {
   const { id } = useParams();
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
+  const deferredNavigate = useDeferredNavigate();
   const qc = useQueryClient();
   const { companyId, can } = useAuth();
   const { pushToast } = useToast();
@@ -123,7 +127,7 @@ export function InvoiceEditorPage() {
         variant: 'success',
       });
       if (isNew) {
-        navigate(`/sales/invoices/${saved.id}`, { replace: true });
+        deferredNavigate(`/sales/invoices/${saved.id}`, { replace: true });
       }
     } catch (err) {
       setFormError(err);
@@ -176,8 +180,14 @@ export function InvoiceEditorPage() {
             <button
               type="button"
               onClick={() => {
-                pushToast({ title: 'PDF download prepared', message: `${existing?.number ?? 'Invoice'}.pdf`, variant: 'info' });
-                window.print();
+                if (existing && !isModuleMocked('invoices')) {
+                  openDocumentPdf(`/api/v1/invoices/${existing.id}/pdf`).catch(() =>
+                    pushToast({ title: 'PDF unavailable', message: 'Could not fetch the PDF from the server.', variant: 'error' })
+                  );
+                } else {
+                  pushToast({ title: 'PDF download prepared', message: `${existing?.number ?? 'Invoice'}.pdf`, variant: 'info' });
+                  window.print();
+                }
               }}
               className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
             >

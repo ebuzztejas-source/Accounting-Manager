@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit2, Plus } from 'lucide-react';
 import { listExpenses } from '../../api/expenses';
-import { getProject, upsertProjectSite } from '../../api/projects';
+import { getProject, getProjectSummary, upsertProjectSite } from '../../api/projects';
 import { listBills } from '../../api/purchases';
 import { listInvoices } from '../../api/sales';
 import type { Site } from '../../api/types';
@@ -37,8 +37,14 @@ export function ProjectDetailPage() {
   const [savingSite, setSavingSite] = useState(false);
 
   const { data: project, isLoading, error, refetch } = useQuery({
-    queryKey: ['project', id],
+    queryKey: [companyId, 'projects', 'detail', id],
     queryFn: () => getProject(id!),
+    enabled: !!id,
+  });
+
+  const { data: summary } = useQuery({
+    queryKey: [companyId, 'projects', 'summary', id],
+    queryFn: () => getProjectSummary(id!),
     enabled: !!id,
   });
 
@@ -80,7 +86,7 @@ export function ProjectDetailPage() {
         supervisor: siteSup.trim(),
         status: siteStatus,
       });
-      await qc.invalidateQueries({ queryKey: ['project', id] });
+      await qc.invalidateQueries({ queryKey: [companyId, 'projects', 'detail', id] });
       setSiteDrawerOpen(false);
       pushToast({ title: editingSite ? 'Site updated' : 'Site added', variant: 'success' });
     } finally {
@@ -91,8 +97,14 @@ export function ProjectDetailPage() {
   if (isLoading) return <Skeleton className="h-80 w-full" />;
   if (error || !project) return <ErrorBanner error={error ?? new Error('Project not found')} onRetry={() => refetch()} />;
 
-  const profit = subMoney(project.income, project.expenses);
-  const pct = Number(project.budget) > 0 ? Math.min(100, Math.round((Number(project.expenses) / Number(project.budget)) * 100)) : 0;
+  const income = summary?.income ?? project.income;
+  const expensesTotal = summary?.expenses ?? project.expenses;
+  const profit = summary?.profit ?? subMoney(project.income, project.expenses);
+  const pct = summary?.budgetUsedPct != null
+    ? Math.min(100, Math.round(summary.budgetUsedPct))
+    : Number(project.budget) > 0
+      ? Math.min(100, Math.round((Number(project.expenses) / Number(project.budget)) * 100))
+      : 0;
 
   const invoices = invData?.items ?? [];
   const bills = billData?.items ?? [];
@@ -129,7 +141,7 @@ export function ProjectDetailPage() {
         <div className="flex items-center justify-between text-sm mb-2">
           <span className="font-medium text-[#0F172A]">Contract Budget Utilisation ({pct}%)</span>
           <span className="tabular-nums text-[#64748B]">
-            Spent {formatTZS(project.expenses)} of {formatTZS(project.budget)}
+            Spent {formatTZS(expensesTotal)} of {formatTZS(project.budget)}
           </span>
         </div>
         <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
@@ -139,8 +151,8 @@ export function ProjectDetailPage() {
 
       {/* Income, Expenses, Profit Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
-        <KpiCard label="Project Income" value={project.income} helperText="Certified invoices" />
-        <KpiCard label="Project Expenses" value={project.expenses} helperText="Bills, site expenses & labour" />
+        <KpiCard label="Project Income" value={income} helperText="Certified invoices" />
+        <KpiCard label="Project Expenses" value={expensesTotal} helperText="Bills, site expenses & labour" />
         <KpiCard label="Gross Project Profit" value={profit} helperText="Income minus expenses" />
       </div>
 

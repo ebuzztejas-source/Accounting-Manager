@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calculator, Check, CreditCard, FileText } from 'lucide-react';
-import { approvePayrollRun, getPayrollRun, markPayrollRunPaid, recalculatePayrollRun } from '../../api/payroll';
+import { approvePayrollRun, getPayrollRun, getPayslip, markPayrollRunPaid, patchPayrollItem, recalculatePayrollRun } from '../../api/payroll';
+import { listBankAccounts } from '../../api/banking';
 import type { PayrollLine } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { Drawer } from '../../components/Drawer';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { MoneyCell } from '../../components/MoneyCell';
 import { MoneyInput } from '../../components/MoneyInput';
@@ -13,14 +15,14 @@ import { PageHeader } from '../../components/PageHeader';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusChip } from '../../components/StatusChip';
 import { useToast } from '../../components/Toast';
-import { formatDate } from '../../lib/dates';
+import { formatDate, TODAY_ISO } from '../../lib/dates';
 import { formatTZS } from '../../lib/money';
 import { PayslipModal } from './PayslipModal';
 
 export function PayrollRunDetailPage() {
   const { id } = useParams();
   const qc = useQueryClient();
-  const { can } = useAuth();
+  const { companyId, can } = useAuth();
   const { pushToast } = useToast();
 
   const { data: run, isLoading, error, refetch } = useQuery({
@@ -29,12 +31,26 @@ export function PayrollRunDetailPage() {
     enabled: !!id,
   });
 
+  const { data: banks = [] } = useQuery({
+    queryKey: ['bank-accounts', companyId],
+    queryFn: () => listBankAccounts(companyId || ''),
+    enabled: !!companyId,
+  });
+
   const [edits, setEdits] = useState<Record<string, { overtime: string; otherDeductions: string }>>({});
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [confirmApprove, setConfirmApprove] = useState(false);
-  const [confirmPaid, setConfirmPaid] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
+  const [payBankAccountId, setPayBankAccountId] = useState('');
+  const [payDate, setPayDate] = useState(TODAY_ISO);
   const [payslipLine, setPayslipLine] = useState<PayrollLine | null>(null);
+
+  const { data: payslip } = useQuery({
+    queryKey: ['payslip', id, payslipLine?.employeeId],
+    queryFn: () => getPayslip(id!, payslipLine!.employeeId),
+    enabled: !!id && !!payslipLine,
+  });
 
   useEffect(() => {
     if (run) {
@@ -55,13 +71,21 @@ export function PayrollRunDetailPage() {
     setBusy(true);
     setActionError(null);
     try {
-      const payload = Object.entries(edits).map(([employeeId, v]) => ({
-        employeeId,
-        overtime: v.overtime,
-        otherDeductions: v.otherDeductions,
-      }));
-      await recalculatePayrollRun(run.id, payload);
+      // PATCH each changed draft row individually (server recomputes that row
+      // and the run totals), then ask the backend to recalculate the run.
+      for (const line of run.lines) {
+        const v = edits[line.employeeId];
+        if (!v) continue;
+        if (v.overtime !== line.overtime || v.otherDeductions !== line.otherDeductions) {
+          await patchPayrollItem(run.id, line.id, {
+            overtime: v.overtime,
+            otherDeductions: v.otherDeductions,
+          });
+        }
+      }
+      await recalculatePayrollRun(run.id);
       await qc.invalidateQueries({ queryKey: ['payroll-run', id] });
+      await qc.invalidateQueries({ queryKey: ['payroll-runs'] });
       pushToast({ title: 'Payroll recalculated', message: 'PAYE, NSSF, and Net Pay updated', variant: 'success' });
     } catch (err) {
       setActionError(err);
@@ -90,11 +114,11 @@ export function PayrollRunDetailPage() {
     setBusy(true);
     setActionError(null);
     try {
-      await markPayrollRunPaid(run.id);
+      await markPayrollRunPaid(run.id, { bankAccountId: payBankAccountId, date: payDate });
       await qc.invalidateQueries({ queryKey: ['payroll-run', id] });
       await qc.invalidateQueries({ queryKey: ['payroll-runs'] });
       await qc.invalidateQueries({ queryKey: ['advances'] });
-      setConfirmPaid(false);
+      setPayOpen(false);
       pushToast({ title: 'Payroll marked as paid', variant: 'success' });
     } catch (err) {
       setActionError(err);
@@ -128,7 +152,11 @@ export function PayrollRunDetailPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => setConfirmPaid(true)}
+                onClick={() => {
+                  setPayBankAccountId(banks[0]?.id ?? '');
+                  setPayDate(run.payDate || TODAY_ISO);
+                  setPayOpen(true);
+                }}
                 className="inline-flex items-center gap-1.5 h-9 px-4 text-sm font-medium text-white bg-[#15803D] hover:bg-green-800 rounded-[6px]"
               >
                 <CreditCard className="w-4 h-4" />
@@ -243,7 +271,12 @@ export function PayrollRunDetailPage() {
       </div>
 
       {payslipLine && (
-        <PayslipModal open run={run} line={payslipLine} onClose={() => setPayslipLine(null)} />
+        <PayslipModal
+          open
+          run={payslip?.run ?? run}
+          line={payslip?.line ?? payslipLine}
+          onClose={() => setPayslipLine(null)}
+        />
       )}
 
       <ConfirmDialog
@@ -256,15 +289,53 @@ export function PayrollRunDetailPage() {
         onCancel={() => setConfirmApprove(false)}
       />
 
-      <ConfirmDialog
-        open={confirmPaid}
-        title="Mark payroll run as paid?"
-        description="This records salary disbursements and deducts monthly advance recoveries."
-        confirmLabel="Mark Paid"
-        loading={busy}
-        onConfirm={handleMarkPaid}
-        onCancel={() => setConfirmPaid(false)}
-      />
+      <Drawer open={payOpen} title="Mark Payroll as Paid" onClose={() => setPayOpen(false)}>
+        <div className="space-y-4">
+          <p className="text-xs text-[#64748B]">
+            Records salary disbursements from the selected bank account and deducts monthly advance recoveries.
+          </p>
+          <div>
+            <label htmlFor="pay-bank" className="block text-xs font-medium text-[#0F172A] mb-1">
+              Paying Bank Account
+            </label>
+            <select
+              id="pay-bank"
+              value={payBankAccountId}
+              onChange={(e) => setPayBankAccountId(e.target.value)}
+              className="w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+            >
+              {banks.map((b) => (
+                <option key={b.id} value={b.id}>{b.name} ({b.accountNumber})</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="pay-date" className="block text-xs font-medium text-[#0F172A] mb-1">
+              Payment Date
+            </label>
+            <input
+              id="pay-date"
+              type="date"
+              value={payDate}
+              onChange={(e) => setPayDate(e.target.value)}
+              className="w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setPayOpen(false)} className="px-3.5 py-2 text-sm border border-[#E2E8F0] rounded-[6px]">
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy || !payBankAccountId}
+              onClick={handleMarkPaid}
+              className="px-4 py-2 text-sm font-medium text-white bg-[#15803D] rounded-[6px] disabled:opacity-50"
+            >
+              {busy ? 'Posting...' : 'Mark Paid'}
+            </button>
+          </div>
+        </div>
+      </Drawer>
     </div>
   );
 }

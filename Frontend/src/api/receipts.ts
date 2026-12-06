@@ -1,5 +1,6 @@
 import { cmpMoney } from '../lib/money';
 import { apiRequest } from './client';
+import type { ReceiptRow } from './attachments';
 import { mockDelay } from './mock/helpers';
 import { mockDb } from './mock/store';
 import type { ReceiptLibraryItem } from './types';
@@ -20,7 +21,8 @@ export interface ReceiptFilterParams {
 export async function listReceipts(params: ReceiptFilterParams): Promise<ReceiptLibraryItem[]> {
   const res = await apiRequest<ReceiptLibraryItem[]>({
     method: 'GET',
-    url: `/api/v1/receipts?companyId=${params.companyId}`,
+    url: `/api/v1/receipts?companyId=${params.companyId}` + buildReceiptQuery(params),
+    mapResponse: (data) => (data as ReceiptRow[]).map(receiptRowToItem),
     mockHandler: async () => {
       await mockDelay();
       const items: ReceiptLibraryItem[] = [];
@@ -128,4 +130,40 @@ export async function listReceipts(params: ReceiptFilterParams): Promise<Receipt
     },
   });
   return res.data;
+}
+
+function buildReceiptQuery(p: ReceiptFilterParams): string {
+  const params = new URLSearchParams();
+  if (p.search?.trim()) params.set('q', p.search.trim());
+  if (p.documentType && p.documentType !== 'all') params.set('entityType', p.documentType);
+  if (p.fromDate) params.set('from', p.fromDate);
+  if (p.toDate) params.set('to', p.toDate);
+  if (p.projectId) params.set('projectId', p.projectId);
+  if (p.siteId) params.set('siteId', p.siteId);
+  if (p.minAmount) params.set('minAmount', p.minAmount);
+  if (p.maxAmount) params.set('maxAmount', p.maxAmount);
+  const qs = params.toString();
+  return qs ? `&${qs}` : '';
+}
+
+function receiptRowToItem(r: ReceiptRow): ReceiptLibraryItem {
+  return {
+    id: r.attachmentId,
+    companyId: '',
+    fileName: r.fileName,
+    mimeType: r.mimeType,
+    // previewUrl resolved lazily via getAttachmentDownloadUrl(attachmentId)
+    previewUrl: r.thumbnail ? '' : '',
+    uploadedAt: r.documentDate,
+    documentType: (r.entityType === 'invoice' ? 'bill' : r.entityType) as ReceiptLibraryItem['documentType'],
+    documentId: r.entityId,
+    documentNumber: r.documentNumber,
+    supplierName: r.party ?? '',
+    projectId: r.projectId ?? '',
+    projectName: r.projectName ?? '',
+    siteId: r.siteId ?? undefined,
+    siteName: r.siteName ?? undefined,
+    amount: r.amount,
+    date: r.documentDate,
+  };
 }

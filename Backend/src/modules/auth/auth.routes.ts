@@ -1,6 +1,7 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { AppError } from '../../errors.js';
+import { env } from '../../config/env.js';
 import { authenticate } from './auth.middleware.js';
 import {
   bootstrap,
@@ -15,7 +16,7 @@ export function createAuthRouter(): express.Router {
   const router = express.Router();
   const loginRateLimit = rateLimit({
     windowMs: 60_000,
-    limit: 10,
+    limit: env.loginRateLimitPerMin,
     standardHeaders: true,
     legacyHeaders: false,
     handler: (_req, _res, next) => {
