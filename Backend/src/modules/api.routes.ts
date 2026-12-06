@@ -21,6 +21,8 @@ import { createAdvancesRouter } from './advances/advances.routes.js';
 import { createPayrollRouter } from './payroll/payroll.routes.js';
 import { createReportsRouter } from './reports/reports.routes.js';
 import { createExportsRouter } from './exports/exports.routes.js';
+import { createAuditRouter } from './audit/audit.routes.js';
+import { createSearchRouter } from './search/search.routes.js';
 import type { Queryable } from '../db.js';
 
 export function createApiRouter(executor?: Queryable): express.Router {
@@ -47,5 +49,7 @@ export function createApiRouter(executor?: Queryable): express.Router {
   router.use(createPayrollRouter(executor));
   router.use(createReportsRouter(executor));
   router.use(createExportsRouter(executor));
+  router.use(createAuditRouter(executor));
+  router.use(createSearchRouter());
   return router;
 }

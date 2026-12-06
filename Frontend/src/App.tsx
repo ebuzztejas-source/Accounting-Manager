@@ -2,6 +2,7 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthContext';
+import { RequirePermission } from './auth/RequirePermission';
 import { AppShell } from './components/AppShell';
 import { ToastProvider } from './components/Toast';
 
@@ -75,12 +76,20 @@ const queryClient = new QueryClient({
 });
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#F6F8FB] flex items-center justify-center">
+        <div className="text-sm text-[#64748B]">Restoring session…</div>
+      </div>
+    );
+  }
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
   return <>{children}</>;
 }
+
 
 const router = createBrowserRouter([
   {
@@ -155,28 +164,28 @@ const router = createBrowserRouter([
       { path: 'banking/reconcile/:id', element: <ReconciliationPage /> },
 
       // Payroll
-      { path: 'payroll/employees', element: <EmployeesListPage /> },
-      { path: 'payroll/employees/:id', element: <EmployeeDetailPage /> },
-      { path: 'payroll/advances', element: <AdvancesPage /> },
-      { path: 'payroll/runs', element: <PayrollRunsListPage /> },
-      { path: 'payroll/runs/:id', element: <PayrollRunDetailPage /> },
-      { path: 'payroll/statutory', element: <StatutorySummaryPage /> },
+      { path: 'payroll/employees', element: <RequirePermission permission="manage_payroll"><EmployeesListPage /></RequirePermission> },
+      { path: 'payroll/employees/:id', element: <RequirePermission permission="manage_payroll"><EmployeeDetailPage /></RequirePermission> },
+      { path: 'payroll/advances', element: <RequirePermission permission="manage_payroll"><AdvancesPage /></RequirePermission> },
+      { path: 'payroll/runs', element: <RequirePermission permission="manage_payroll"><PayrollRunsListPage /></RequirePermission> },
+      { path: 'payroll/runs/:id', element: <RequirePermission permission="manage_payroll"><PayrollRunDetailPage /></RequirePermission> },
+      { path: 'payroll/statutory', element: <RequirePermission permission="manage_payroll"><StatutorySummaryPage /></RequirePermission> },
 
       // Reports & Exports
-      { path: 'reports', element: <ReportsHubPage /> },
-      { path: 'reports/:reportKey', element: <ReportViewerPage /> },
-      { path: 'exports', element: <ExportsPage /> },
+      { path: 'reports', element: <RequirePermission permission="view_reports"><ReportsHubPage /></RequirePermission> },
+      { path: 'reports/:reportKey', element: <RequirePermission permission="view_reports"><ReportViewerPage /></RequirePermission> },
+      { path: 'exports', element: <RequirePermission permission="reports.export"><ExportsPage /></RequirePermission> },
 
       // Settings
-      { path: 'settings/company', element: <CompanySettingsPage /> },
-      { path: 'settings/users', element: <UsersRolesPage /> },
-      { path: 'settings/tax-rates', element: <TaxRatesPage /> },
-      { path: 'settings/numbering', element: <NumberingSettingsPage /> },
+      { path: 'settings/company', element: <RequirePermission permission="manage_settings"><CompanySettingsPage /></RequirePermission> },
+      { path: 'settings/users', element: <RequirePermission permission="manage_users"><UsersRolesPage /></RequirePermission> },
+      { path: 'settings/tax-rates', element: <RequirePermission permission="manage_settings"><TaxRatesPage /></RequirePermission> },
+      { path: 'settings/numbering', element: <RequirePermission permission="manage_settings"><NumberingSettingsPage /></RequirePermission> },
 
       // Activity Log, Backups, and Developer Debug
-      { path: 'audit', element: <ActivityLogPage /> },
-      { path: 'backups', element: <BackupsPage /> },
-      { path: 'debug', element: <DebugLogsPage /> },
+      { path: 'audit', element: <RequirePermission permission="view_audit"><ActivityLogPage /></RequirePermission> },
+      { path: 'backups', element: <RequirePermission permission="view_audit"><BackupsPage /></RequirePermission> },
+      { path: 'debug', element: <RequirePermission permission="view_audit"><DebugLogsPage /></RequirePermission> },
 
       // Fallback
       { path: '*', element: <Navigate to="/" replace /> },

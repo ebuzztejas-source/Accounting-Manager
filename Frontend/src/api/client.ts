@@ -1,4 +1,6 @@
 import type { ApiErrorPayload, ApiLogEntry, ApiResponse, UserRole } from './types';
+import { API_BASE_URL, ensureFreshAccessToken } from './auth';
+import { getAccessToken } from '../auth/session';
 
 export interface TasLogsBuffer {
   calls: ApiLogEntry[];
@@ -33,9 +35,36 @@ export class ApiClientError extends Error {
 }
 
 export function generateRequestId(): string {
-  const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
-  return `req_${Date.now().toString(36)}_${rand}`;
+  return crypto.randomUUID();
 }
+
+/** Module name = first path segment after /api/v1/ (e.g. 'contacts'). */
+function moduleOf(url: string): string {
+  const seg = url.split('?')[0].split('/').filter(Boolean);
+  // ['', 'api', 'v1', '<module>', ...] → index 3; tolerate missing prefix
+  return seg[2] === 'v1' ? seg[3] ?? '' : seg[0] ?? '';
+}
+
+const MOCK_MODULES_ENV = import.meta.env.VITE_MOCK_MODULES as string | undefined;
+const MOCK_MODULE_SET = MOCK_MODULES_ENV
+  ? new Set(MOCK_MODULES_ENV.split(',').map((s) => s.trim()).filter(Boolean))
+  : null;
+
+/**
+ * Per-module mock switch.
+ * - VITE_MOCK_MODULES set → only listed modules use the mock layer.
+ * - Otherwise VITE_USE_MOCK !== 'false' → all modules mocked EXCEPT auth and
+ *   companies, which always hit the real backend (needed for login/company
+ *   context). Set VITE_USE_MOCK=false to go fully real.
+ */
+export function isModuleMocked(module: string): boolean {
+  if (module === 'auth') return false;
+  if (MOCK_MODULE_SET) return MOCK_MODULE_SET.has('*') || MOCK_MODULE_SET.has(module);
+  if (module === 'companies') return false;
+  return USE_MOCK;
+}
+
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
 
 function recordLog(entry: ApiLogEntry): void {
   LOG_BUFFER.calls.unshift(entry);
@@ -68,8 +97,6 @@ export function getActiveRole(): UserRole {
   return r && ['owner', 'accountant', 'data_entry', 'hr_payroll', 'viewer'].includes(r) ? r : 'owner';
 }
 
-export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
-
 export interface RequestOptions<TBody = unknown> {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   url: string;
@@ -94,7 +121,6 @@ export async function apiRequest<TResponse, TBody = unknown>(
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    Authorization: 'Bearer tas-session-token',
     'X-Company-Id': companyId,
     'X-Request-Id': requestId,
   };
@@ -103,8 +129,11 @@ export async function apiRequest<TResponse, TBody = unknown>(
     headers['Idempotency-Key'] = `idem_${requestId}`;
   }
 
+  const module = moduleOf(options.url);
+  const useMock = isModuleMocked(module) && Boolean(options.mockHandler);
+
   const execute = async (): Promise<ApiResponse<TResponse>> => {
-    if (USE_MOCK && options.mockHandler) {
+    if (useMock && options.mockHandler) {
       const result = await options.mockHandler({ companyId, role, requestId, headers });
       const durationMs = Math.round(performance.now() - startedAt);
       recordLog({
@@ -118,21 +147,37 @@ export async function apiRequest<TResponse, TBody = unknown>(
       });
       return {
         data: result.data as TResponse,
+        // Match the backend envelope: meta carries only what the endpoint
+        // returns (lists: nextCursor; writes: warnings; details: {}).
         meta: {
           nextCursor: result.meta?.nextCursor ?? null,
-          hasMore: result.meta?.hasMore ?? false,
-          total: result.meta?.total ?? (Array.isArray(result.data) ? result.data.length : 1),
-          cursor: result.meta?.cursor ?? null,
-          requestId,
+          ...result.meta,
         },
       };
     }
 
-    const res = await fetch(options.url, {
-      method,
-      headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
+    const doFetch = (token: string | null) =>
+      fetch(`${API_BASE_URL}${options.url}`, {
+        method,
+        headers: {
+          ...headers,
+          Authorization: `Bearer ${token ?? 'tas-session-token'}`,
+        },
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      });
+
+    let res = await doFetch(getAccessToken());
+    // Single-flight refresh: parallel 401s share one /auth/refresh call.
+    if (
+      res.status === 401 &&
+      !useMock &&
+      !options.url.includes('/auth/login') &&
+      !options.url.includes('/auth/refresh') &&
+      !options.url.includes('/auth/logout')
+    ) {
+      const fresh = await ensureFreshAccessToken();
+      if (fresh) res = await doFetch(fresh);
+    }
 
     const durationMs = Math.round(performance.now() - startedAt);
     if (!res.ok) {
@@ -194,7 +239,7 @@ export async function apiRequest<TResponse, TBody = unknown>(
     }
 
     // Retry GET once on network failure
-    if (method === 'GET' && !USE_MOCK) {
+    if (method === 'GET' && !useMock) {
       try {
         return await execute();
       } catch (retryErr) {

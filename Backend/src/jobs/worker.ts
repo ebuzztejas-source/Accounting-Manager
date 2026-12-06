@@ -1,6 +1,7 @@
 import { query } from '../db.js';
 import { getStorage } from '../lib/storage.js';
 import { processExportJob } from '../modules/exports/exports.service.js';
+import { runDueBackups } from '../modules/audit/audit.service.js';
 import { logger } from '../logger.js';
 
 const POLL_INTERVAL_MS = 2_000;
@@ -86,6 +87,8 @@ export async function cleanupOldJobs(): Promise<number> {
 let running = 0;
 let timer: NodeJS.Timeout | null = null;
 let cleanupCounter = 0;
+let lastBackupSweep = 0;
+const BACKUP_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 
 async function tick(): Promise<void> {
   try {
@@ -101,6 +104,11 @@ async function tick(): Promise<void> {
     if (cleanupCounter >= 30) {
       cleanupCounter = 0;
       await cleanupOldJobs();
+    }
+    if (Date.now() - lastBackupSweep >= BACKUP_SWEEP_INTERVAL_MS) {
+      lastBackupSweep = Date.now();
+      const ran = await runDueBackups();
+      if (ran > 0) logger.info({ backups: ran }, 'scheduled backups completed');
     }
   } catch (error) {
     logger.error({ err: error }, 'export worker tick failed');

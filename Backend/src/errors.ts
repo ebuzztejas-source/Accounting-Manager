@@ -90,11 +90,14 @@ function normalizeError(error: unknown): AppError {
     typeof error === 'object' &&
     error !== null &&
     'type' in error &&
-    error.type === 'entity.parse.failed'
+    (error.type === 'entity.parse.failed' || error.type === 'entity.too.large')
   ) {
-    return new AppError('VALIDATION_ERROR', 'The request body contains invalid JSON.', {
-      layer: 'route/validation',
-    });
+    const tooLarge = error.type === 'entity.too.large';
+    return new AppError(
+      'VALIDATION_ERROR',
+      tooLarge ? 'The request body exceeds the 1 MB limit.' : 'The request body contains invalid JSON.',
+      { httpStatus: tooLarge ? 413 : 400, layer: 'route/validation' },
+    );
   }
   return new AppError('INTERNAL', 'An unexpected error occurred.', { layer: 'infrastructure' });
 }
@@ -106,11 +109,26 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
   if (appError.httpStatus >= 500) {
     logger.error({ err: error, requestId, layer: appError.layer }, 'request failed');
   }
+  // In production never leak internals: strip DB constraint names and SQL detail
+  // from the payload. The full error (with requestId) stays in the logs.
+  let details = appError.details;
+  if (
+    process.env.NODE_ENV === 'production' &&
+    details &&
+    typeof details === 'object' &&
+    !Array.isArray(details)
+  ) {
+    const clone = { ...(details as Record<string, unknown>) };
+    delete clone.constraint;
+    delete clone.sql;
+    delete clone.detail;
+    details = clone;
+  }
   res.status(appError.httpStatus).json({
     error: {
       code: appError.code,
       message: appError.message,
-      details: appError.details,
+      details,
       requestId,
       layer: appError.layer,
     },

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { Building2, Check, ChevronDown } from 'lucide-react';
 import { listCompanies } from '../api/companies';
 import { useAuth } from '../auth/AuthContext';
@@ -9,6 +10,7 @@ export function CompanySwitcher() {
   const { companyId, setCompanyId } = useAuth();
   const { pushToast } = useToast();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
 
@@ -32,8 +34,9 @@ export function CompanySwitcher() {
   const handleSelect = async (id: string, name: string) => {
     setCompanyId(id);
     setOpen(false);
-    await qc.invalidateQueries();
+    await qc.clear();
     pushToast({ title: 'Company switched', message: `Active ledger: ${name}`, variant: 'info' });
+    navigate('/');
   };
 
   return (

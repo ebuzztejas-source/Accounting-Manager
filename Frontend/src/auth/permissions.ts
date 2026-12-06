@@ -17,7 +17,10 @@ export type Permission =
   | 'manage_settings'
   | 'lock_period'
   | 'manage_users'
-  | 'trigger_backup';
+  | 'trigger_backup'
+  | 'view_audit'
+  | 'view_reports'
+  | 'reports.export';
 
 const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
   owner: new Set<Permission>([
@@ -38,6 +41,9 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
     'lock_period',
     'manage_users',
     'trigger_backup',
+    'view_audit',
+    'view_reports',
+    'reports.export',
   ]),
   accountant: new Set<Permission>([
     'view_data',
@@ -53,15 +59,22 @@ const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
     'manage_payroll',
     'mark_payroll_paid',
     'manage_settings',
+    'view_audit',
+    'view_reports',
+    'reports.export',
   ]),
   data_entry: new Set<Permission>([
     'view_data',
     'create_document',
     'edit_document',
+    'view_reports',
   ]),
   hr_payroll: new Set<Permission>([
     'view_data',
     'manage_payroll',
+    'view_audit',
+    'view_reports',
+    'reports.export',
   ]),
   viewer: new Set<Permission>(['view_data']),
 };

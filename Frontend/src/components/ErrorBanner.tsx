@@ -18,7 +18,7 @@ export function ErrorBanner({ error, onRetry, className }: ErrorBannerProps) {
 
   if (error instanceof ApiClientError) {
     message = error.payload.message;
-    requestId = error.payload.requestId;
+    requestId = error.payload.requestId ?? 'req_local';
   } else if (error instanceof Error) {
     message = error.message;
   }

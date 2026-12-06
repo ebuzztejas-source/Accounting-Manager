@@ -69,7 +69,7 @@ export const attachmentUrlController = asyncHandler(async (req, res) => {
 });
 
 export const deleteAttachmentController = asyncHandler(async (req, res) => {
-  await deleteAttachment(companyId(req), req.params.id ?? '');
+  await deleteAttachment(companyId(req), req.params.id ?? '', metadata(req));
   res.status(204).end();
 });
 

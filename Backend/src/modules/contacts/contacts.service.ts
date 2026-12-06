@@ -1,7 +1,8 @@
 import Decimal from 'decimal.js';
 import { AppError } from '../../errors.js';
-import { query, type Queryable } from '../../db.js';
+import { query, withTx, type Queryable } from '../../db.js';
 import { decodeNameCursor, encodeNameCursor, parseLimit } from '../../pagination.js';
+import type { RequestMetadata } from '../auth/auth.types.js';
 
 export interface ContactView {
   id: string;
@@ -242,41 +243,54 @@ const columnFor: Record<string, string> = {
 export async function createContact(
   companyId: string,
   input: Record<string, unknown>,
+  metadata: RequestMetadata & { actorUserId: string },
 ): Promise<{ contact: ContactView; warnings: string[] }> {
   const values = contactValues(input, false);
-  const warnings = await tinWarnings(companyId, (values.tin as string | null) ?? null, null);
-  const result = await query<ContactView>(
-    `INSERT INTO contacts (company_id, type, name, tin, vrn, contact_person, phone,
-                           email, address, payment_terms_days, notes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-     RETURNING ${columns}`,
-    [
-      companyId,
-      values.type,
-      values.name,
-      values.tin ?? null,
-      values.vrn ?? null,
-      values.contactPerson ?? null,
-      values.phone ?? null,
-      values.email ?? null,
-      values.address ?? null,
-      values.paymentTermsDays,
-      values.notes ?? null,
-    ],
+  return withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    async (client) => {
+      const warnings = await tinWarnings(
+        companyId,
+        (values.tin as string | null) ?? null,
+        null,
+        client,
+      );
+      const result = await query<ContactView>(
+        `INSERT INTO contacts (company_id, type, name, tin, vrn, contact_person, phone,
+                               email, address, payment_terms_days, notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         RETURNING ${columns}`,
+        [
+          companyId,
+          values.type,
+          values.name,
+          values.tin ?? null,
+          values.vrn ?? null,
+          values.contactPerson ?? null,
+          values.phone ?? null,
+          values.email ?? null,
+          values.address ?? null,
+          values.paymentTermsDays,
+          values.notes ?? null,
+        ],
+        client,
+      );
+      const contact = result.rows[0];
+      if (!contact) {
+        throw new AppError('INTERNAL', 'The contact could not be created.', {
+          layer: 'repository/SQL',
+        });
+      }
+      return { contact, warnings };
+    },
   );
-  const contact = result.rows[0];
-  if (!contact) {
-    throw new AppError('INTERNAL', 'The contact could not be created.', {
-      layer: 'repository/SQL',
-    });
-  }
-  return { contact, warnings };
 }
 
 export async function patchContact(
   companyId: string,
   contactId: string,
   changes: Record<string, unknown>,
+  metadata: RequestMetadata & { actorUserId: string },
 ): Promise<{ contact: ContactView; warnings: string[] }> {
   requireUuid(contactId);
   const unknownKeys = Object.keys(changes).filter((key) => !writableFields.has(key));
@@ -286,50 +300,64 @@ export async function patchContact(
     });
   }
   const values = contactValues(changes, true);
-  const assignments: string[] = [];
-  const params: unknown[] = [contactId, companyId];
-  for (const [key, column] of Object.entries(columnFor)) {
-    if (values[key] === undefined) continue;
-    params.push(values[key]);
-    assignments.push(`${column} = $${params.length}`);
-  }
-  if (assignments.length === 0) {
-    throw new AppError('VALIDATION_ERROR', 'No supported contact fields were provided.', {
-      layer: 'route/validation',
-    });
-  }
-  const warnings = await tinWarnings(
-    companyId,
-    values.tin === undefined ? null : ((values.tin as string | null) ?? null),
-    contactId,
+  return withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    async (client) => {
+      const assignments: string[] = [];
+      const params: unknown[] = [contactId, companyId];
+      for (const [key, column] of Object.entries(columnFor)) {
+        if (values[key] === undefined) continue;
+        params.push(values[key]);
+        assignments.push(`${column} = $${params.length}`);
+      }
+      if (assignments.length === 0) {
+        throw new AppError('VALIDATION_ERROR', 'No supported contact fields were provided.', {
+          layer: 'route/validation',
+        });
+      }
+      const warnings = await tinWarnings(
+        companyId,
+        values.tin === undefined ? null : ((values.tin as string | null) ?? null),
+        contactId,
+        client,
+      );
+      const result = await query<ContactView>(
+        `UPDATE contacts SET ${assignments.join(', ')}, updated_at = now()
+          WHERE id = $1 AND company_id = $2 RETURNING ${columns}`,
+        params,
+        client,
+      );
+      const contact = result.rows[0];
+      if (!contact) {
+        throw new AppError('NOT_FOUND', 'The contact was not found.', { layer: 'repository/SQL' });
+      }
+      return { contact, warnings };
+    },
   );
-  const result = await query<ContactView>(
-    `UPDATE contacts SET ${assignments.join(', ')}, updated_at = now()
-      WHERE id = $1 AND company_id = $2 RETURNING ${columns}`,
-    params,
-  );
-  const contact = result.rows[0];
-  if (!contact) {
-    throw new AppError('NOT_FOUND', 'The contact was not found.', { layer: 'repository/SQL' });
-  }
-  return { contact, warnings };
 }
 
 export async function deactivateContact(
   companyId: string,
   contactId: string,
+  metadata: RequestMetadata & { actorUserId: string },
 ): Promise<ContactView> {
   requireUuid(contactId);
-  const result = await query<ContactView>(
-    `UPDATE contacts SET is_active = FALSE, updated_at = now()
-      WHERE id = $1 AND company_id = $2 RETURNING ${columns}`,
-    [contactId, companyId],
+  return withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    async (client) => {
+      const result = await query<ContactView>(
+        `UPDATE contacts SET is_active = FALSE, updated_at = now()
+          WHERE id = $1 AND company_id = $2 RETURNING ${columns}`,
+        [contactId, companyId],
+        client,
+      );
+      const contact = result.rows[0];
+      if (!contact) {
+        throw new AppError('NOT_FOUND', 'The contact was not found.', { layer: 'repository/SQL' });
+      }
+      return contact;
+    },
   );
-  const contact = result.rows[0];
-  if (!contact) {
-    throw new AppError('NOT_FOUND', 'The contact was not found.', { layer: 'repository/SQL' });
-  }
-  return contact;
 }
 
 export interface ContactSummary {

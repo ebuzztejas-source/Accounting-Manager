@@ -1,6 +1,8 @@
 import { SignJWT } from 'jose';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { AppError } from '../../errors.js';
+import { env } from '../../config/env.js';
 import { hasPermission, type Permission } from '../../lib/permissions.js';
 import { pool, type Queryable } from '../../db.js';
 import { findActiveCompanyMembership } from '../../models/companyUser.model.js';
@@ -130,7 +132,44 @@ function middleware(action: (req: Request) => Promise<void>): RequestHandler {
   };
 }
 
-export const authenticate: RequestHandler = middleware(authenticateRequest);
+/** 429 + Retry-After for rate-limited requests. */
+function rateLimitHandler(_req: Request, res: Response, next: NextFunction): void {
+  const resetTime = (_req as unknown as { rateLimit?: { resetTime?: Date } }).rateLimit
+    ?.resetTime;
+  if (resetTime instanceof Date) {
+    res.setHeader('Retry-After', String(Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))));
+  }
+  next(new AppError('RATE_LIMITED', 'Too many requests. Try again later.', { layer: 'auth' }));
+}
+
+/** Per-user sliding-window limiter; key falls back to IP before auth resolves. */
+export function userRateLimit(limit: number): RequestHandler {
+  return rateLimit({
+    windowMs: 60_000,
+    limit,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => req.auth?.userId ?? ipKeyGenerator(req.ip ?? ''),
+    handler: rateLimitHandler,
+  });
+}
+
+const globalUserLimiter = userRateLimit(env.rateLimitPerMin);
+const exportLimiter = userRateLimit(env.exportsRateLimitPerMin);
+
+export { exportLimiter };
+
+export const authenticate: RequestHandler = (req, res, next) => {
+  authenticateRequest(req)
+    .then(() => new Promise<void>((resolve, reject) => {
+      globalUserLimiter(req, res, (error?: unknown) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    }))
+    .then(() => next())
+    .catch(next);
+};
 
 export function requireCompany(executor?: Queryable): RequestHandler {
   return middleware((req) => requireCompanyRequest(req, executor));

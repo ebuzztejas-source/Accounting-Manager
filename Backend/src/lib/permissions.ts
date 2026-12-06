@@ -20,6 +20,7 @@ const permissionRows = {
   lock_period: ['owner'],
   manage_users: ['owner'],
   trigger_backup: ['owner'],
+  view_audit: ['owner', 'accountant', 'hr_payroll'],
 } as const satisfies Record<string, readonly CompanyRole[]>;
 
 export type Permission = keyof typeof permissionRows;

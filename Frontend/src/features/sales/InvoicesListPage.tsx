@@ -38,7 +38,7 @@ export function InvoicesListPage() {
 
   const rows = [...(data?.items ?? []), ...extraRows];
   const nextCursor = cursor ?? data?.meta.nextCursor ?? null;
-  const hasMore = cursor ? extraRows.length > 0 && Boolean(nextCursor) : Boolean(data?.meta.hasMore);
+  const hasMore = cursor ? extraRows.length > 0 && Boolean(nextCursor) : Boolean(data?.meta.nextCursor);
 
   const handleLoadMore = async () => {
     if (!nextCursor || !companyId) return;
@@ -46,7 +46,7 @@ export function InvoicesListPage() {
     try {
       const res = await listInvoices({ companyId, status, search, cursor: nextCursor, limit: 15 });
       setExtraRows((prev) => [...prev, ...res.items]);
-      setCursor(res.meta.nextCursor);
+      setCursor(res.meta.nextCursor ?? null);
     } finally {
       setLoadingMore(false);
     }
@@ -159,7 +159,6 @@ export function InvoicesListPage() {
         hasMore={hasMore}
         loadingMore={loadingMore}
         onLoadMore={handleLoadMore}
-        totalCount={data?.meta.total}
       />
     </div>
   );

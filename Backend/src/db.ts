@@ -12,6 +12,8 @@ export const pool = new Pool({
   // Keep pooled connections alive: reconnecting through the Supabase pooler
   // costs hundreds of ms, which dominates report/dashboard latency.
   idleTimeoutMillis: 0,
+  // Server-side guards: kill runaway queries and idle-in-transaction sessions.
+  options: `-c statement_timeout=${env.statementTimeoutMs} -c idle_in_transaction_session_timeout=${env.idleInTransactionTimeoutMs}`,
 });
 
 export type QueryValues = QueryConfig['values'];

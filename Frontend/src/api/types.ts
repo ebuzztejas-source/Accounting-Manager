@@ -1,3 +1,5 @@
+export type { paths, RoutePath, ApiErrorBody, ApiSuccessBody } from './generated';
+
 export type Money = string;
 
 export type UserRole = 'owner' | 'accountant' | 'data_entry' | 'hr_payroll' | 'viewer';
@@ -16,25 +18,27 @@ export type ExportStatus = 'queued' | 'running' | 'done' | 'failed';
 
 export type BackupStatus = 'ok' | 'stale' | 'failing';
 
+// Backend contract: list endpoints return meta { nextCursor } only — there is
+// no hasMore/total/cursor/requestId in the envelope. Derive hasMore from
+// nextCursor !== null. requestId travels in the X-Request-Id response header
+// and inside error payloads, not in meta.
 export interface PaginationMeta {
-  cursor?: string | null;
-  nextCursor: string | null;
-  hasMore: boolean;
-  total: number;
+  nextCursor?: string | null;
+  [key: string]: unknown;
 }
 
 export interface ApiResponse<T> {
   data: T;
-  meta: PaginationMeta & { requestId: string };
+  meta: PaginationMeta;
 }
 
 export interface ApiErrorPayload {
   error: {
     code: string;
     message: string;
-    details?: Record<string, string>;
-    requestId: string;
-    layer: 'validation' | 'auth' | 'domain' | 'network' | 'server';
+    details?: unknown;
+    requestId: string | null;
+    layer: string;
   };
 }
 

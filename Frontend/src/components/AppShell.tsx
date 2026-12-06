@@ -130,7 +130,7 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 export function AppShell() {
-  const { user, setRole, signOut, can } = useAuth();
+  const { user, setRole, signOut, can, isMockMode, changePassword } = useAuth();
   const { pushToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -151,6 +151,10 @@ export function AppShell() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [pwCurrent, setPwCurrent] = useState('');
+  const [pwNew, setPwNew] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
 
   const quickNewRef = useRef<HTMLDivElement | null>(null);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
@@ -389,7 +393,8 @@ export function AppShell() {
                     </div>
                   </div>
 
-                  {/* Dev-only role switcher */}
+                  {/* Dev-only role switcher (mock mode only) */}
+                  {isMockMode && (
                   <div className="px-3 py-2 border-b border-[#E2E8F0] bg-slate-50/70">
                     <label htmlFor="dev-role-select" className="block text-[11px] font-semibold text-[#64748B] mb-1">
                       Dev Role Switcher
@@ -411,6 +416,7 @@ export function AppShell() {
                       <option value="viewer">Viewer</option>
                     </select>
                   </div>
+                  )}
 
                   <button
                     type="button"
@@ -505,31 +511,61 @@ export function AppShell() {
             <h2 className="text-base font-semibold text-[#0F172A] mb-3">Change Password</h2>
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-[#0F172A] mb-1">Current Password</label>
-                <input type="password" className="w-full h-9 px-2.5 text-sm border border-[#E2E8F0] rounded-[6px]" />
+                <label htmlFor="pw-current" className="block text-xs font-medium text-[#0F172A] mb-1">Current Password</label>
+                <input
+                  id="pw-current"
+                  type="password"
+                  autoComplete="current-password"
+                  value={pwCurrent}
+                  onChange={(e) => setPwCurrent(e.target.value)}
+                  className="w-full h-9 px-2.5 text-sm border border-[#E2E8F0] rounded-[6px]"
+                />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#0F172A] mb-1">New Password</label>
-                <input type="password" className="w-full h-9 px-2.5 text-sm border border-[#E2E8F0] rounded-[6px]" />
+                <label htmlFor="pw-new" className="block text-xs font-medium text-[#0F172A] mb-1">New Password</label>
+                <input
+                  id="pw-new"
+                  type="password"
+                  autoComplete="new-password"
+                  value={pwNew}
+                  onChange={(e) => setPwNew(e.target.value)}
+                  className="w-full h-9 px-2.5 text-sm border border-[#E2E8F0] rounded-[6px]"
+                />
               </div>
+              {pwError && <p className="text-xs text-[#B91C1C]">{pwError}</p>}
             </div>
             <div className="flex justify-end gap-2 mt-4">
               <button
                 type="button"
-                onClick={() => setPasswordModalOpen(false)}
+                onClick={() => {
+                  setPasswordModalOpen(false);
+                  setPwError(null);
+                }}
                 className="px-3 py-1.5 text-sm border border-[#E2E8F0] rounded-[6px]"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setPasswordModalOpen(false);
-                  pushToast({ title: 'Password updated', variant: 'success' });
+                disabled={pwBusy || !pwCurrent || pwNew.length < 8}
+                onClick={async () => {
+                  setPwBusy(true);
+                  setPwError(null);
+                  try {
+                    await changePassword(pwCurrent, pwNew);
+                    setPasswordModalOpen(false);
+                    setPwCurrent('');
+                    setPwNew('');
+                    pushToast({ title: 'Password updated', variant: 'success' });
+                  } catch (err) {
+                    setPwError(err instanceof Error ? err.message : 'Could not update password.');
+                  } finally {
+                    setPwBusy(false);
+                  }
                 }}
-                className="px-3.5 py-1.5 text-sm font-medium text-white bg-[#1E5AA8] rounded-[6px]"
+                className="px-3.5 py-1.5 text-sm font-medium text-white bg-[#1E5AA8] rounded-[6px] disabled:opacity-60"
               >
-                Update
+                {pwBusy ? 'Updating…' : 'Update'}
               </button>
             </div>
           </div>

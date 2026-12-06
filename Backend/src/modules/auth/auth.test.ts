@@ -93,7 +93,7 @@ afterEach(() => {
 });
 
 describe('authorization matrix', () => {
-  it('matches the full 18-permission matrix for all five roles', () => {
+  it('matches the full 19-permission matrix for all five roles', () => {
     const expected: Record<Permission, string[]> = {
       view_data: ['owner', 'accountant', 'data_entry', 'hr_payroll', 'viewer'],
       create_document: ['owner', 'accountant', 'data_entry'],
@@ -114,6 +114,7 @@ describe('authorization matrix', () => {
       lock_period: ['owner'],
       manage_users: ['owner'],
       trigger_backup: ['owner'],
+      view_audit: ['owner', 'accountant', 'hr_payroll'],
     };
     const roles = ['owner', 'accountant', 'data_entry', 'hr_payroll', 'viewer'] as const;
 

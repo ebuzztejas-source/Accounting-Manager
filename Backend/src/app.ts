@@ -1,4 +1,8 @@
+import compression from 'compression';
+import cors from 'cors';
 import express from 'express';
+import helmet from 'helmet';
+import swaggerUi from 'swagger-ui-express';
 import type { Application, Router } from 'express';
 import { env } from './config/env.js';
 import { pool, type Queryable } from './db.js';
@@ -6,6 +10,7 @@ import { AppError, errorHandler } from './errors.js';
 import { healthController } from './controllers/health.controller.js';
 import { requestContext } from './requestContext.js';
 import { createApiRouter } from './modules/api.routes.js';
+import { buildOpenApiSpec, collectRoutes } from './openapi.js';
 
 export interface AppOptions {
   executor?: Queryable;
@@ -45,8 +50,27 @@ export function createApp(options: AppOptions = {}): Application {
   const health = healthController(executor, storageProbe);
 
   app.disable('x-powered-by');
+  app.use(helmet());
+  // CORS allow-list: CORS_ORIGINS in production (never a wildcard), permissive
+  // only outside production for local development.
+  const corsOrigin =
+    env.nodeEnv === 'production'
+      ? env.corsOrigins.length
+        ? env.corsOrigins
+        : false
+      : env.corsOrigins.length
+        ? env.corsOrigins
+        : true;
+  app.use(cors({ origin: corsOrigin }));
+  app.use(compression());
   app.use(requestContext);
   app.use(express.json({ limit: '1mb' }));
+
+  const spec = buildOpenApiSpec(collectRoutes(apiRouter, '/api/v1'));
+  app.get('/openapi.json', (_req, res) => {
+    res.json(spec);
+  });
+  app.use('/docs', swaggerUi.serve, swaggerUi.setup(spec));
 
   app.get('/health', health.health);
   app.get('/ready', health.ready);

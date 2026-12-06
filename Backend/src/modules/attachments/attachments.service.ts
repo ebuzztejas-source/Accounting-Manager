@@ -1,5 +1,5 @@
 import { AppError } from '../../errors.js';
-import { query, type Queryable } from '../../db.js';
+import { query, withTx, type Queryable } from '../../db.js';
 import { decodeCursor, encodeCursor } from '../../pagination.js';
 import { getStorage, storageKeyFor } from '../../lib/storage.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
@@ -159,15 +159,16 @@ export async function confirmAttachment(
       : typeof body.checksum === 'string'
         ? body.checksum.slice(0, 200)
         : null;
-  return confirmUpload(companyId, storageKey, checksum, metadata.actorUserId);
+  return confirmUpload(companyId, storageKey, checksum, metadata);
 }
 
 async function confirmUpload(
   companyId: string,
   storageKey: string,
   checksum: string | null,
-  userId: string,
+  metadata: RequestMetadata & { actorUserId: string },
 ): Promise<AttachmentView> {
+  const userId = metadata.actorUserId;
   const pending = await query<{
     id: string;
     entityType: string;
@@ -203,26 +204,38 @@ async function confirmUpload(
       layer: 'service',
     });
   }
-  const inserted = await query<AttachmentView>(
-    `INSERT INTO attachments
-       (company_id, entity_type, entity_id, storage_key, file_name,
-        mime_type, size_bytes, checksum, uploaded_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-     RETURNING ${attachmentColumns}`,
-    [
-      companyId,
-      upload.entityType,
-      upload.entityId,
-      storageKey,
-      upload.fileName,
-      upload.mimeType,
-      upload.sizeBytes,
-      checksum,
-      userId,
-    ],
+  return withTx(
+    { requestId: metadata.requestId, userId },
+    async (client) => {
+      const inserted = await query<AttachmentView>(
+        `INSERT INTO attachments
+           (company_id, entity_type, entity_id, storage_key, file_name,
+            mime_type, size_bytes, checksum, uploaded_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         RETURNING ${attachmentColumns}`,
+        [
+          companyId,
+          upload.entityType,
+          upload.entityId,
+          storageKey,
+          upload.fileName,
+          upload.mimeType,
+          upload.sizeBytes,
+          checksum,
+          userId,
+        ],
+        client,
+      );
+      await query(`DELETE FROM attachment_uploads WHERE id = $1`, [upload.id], client);
+      const attachment = inserted.rows[0];
+      if (!attachment) {
+        throw new AppError('INTERNAL', 'The attachment could not be confirmed.', {
+          layer: 'repository/SQL',
+        });
+      }
+      return attachment;
+    },
   );
-  await query(`DELETE FROM attachment_uploads WHERE id = $1`, [upload.id]);
-  return inserted.rows[0] as AttachmentView;
 }
 
 export async function listAttachments(
@@ -290,6 +303,7 @@ export async function attachmentDownloadUrl(
 export async function deleteAttachment(
   companyId: string,
   id: string,
+  metadata: RequestMetadata & { actorUserId: string },
 ): Promise<void> {
   uuid(id, 'id');
   const result = await query<{
@@ -322,7 +336,12 @@ export async function deleteAttachment(
     });
   }
   await getStorage().delete(attachment.storageKey).catch(() => undefined);
-  await query(`DELETE FROM attachments WHERE id = $1`, [id]);
+  await withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    async (client) => {
+      await query(`DELETE FROM attachments WHERE id = $1`, [id], client);
+    },
+  );
 }
 
 // ---------- receipts search ----------
