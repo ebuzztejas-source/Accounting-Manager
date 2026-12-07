@@ -44,6 +44,9 @@ async function probeStorage(): Promise<void> {
 
 export function createApp(options: AppOptions = {}): Application {
   const app = express();
+  // Behind Render/Vercel proxies: trust the first hop so req.ip, rate limits
+  // and audit logs see the real client IP instead of the load balancer's.
+  app.set('trust proxy', 1);
   const executor = options.executor ?? pool;
   const storageProbe = options.storageProbe ?? probeStorage;
   const apiRouter = options.apiRouter ?? createApiRouter(executor);

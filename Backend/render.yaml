@@ -1,0 +1,54 @@
+# Render blueprint — Accounting Manager API
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: accounting-manager-api
+    runtime: node
+    plan: free # upgrade to 'starter' to avoid cold starts
+    region: singapore # closest to Supabase ap-southeast-1
+    buildCommand: npm ci
+    # Migrations are idempotent (advisory-locked) — safe to run on every boot.
+    startCommand: npm run migrate && npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # ---- fill these in the Render dashboard (sync:false = secret prompt) ----
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false # must be >= 32 chars; generate: openssl rand -hex 32
+      - key: CORS_ORIGINS
+        sync: false # e.g. https://your-app.vercel.app  (no wildcard in prod)
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_JWKS_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      # ---- Cloudflare R2 (S3-compatible) ----
+      - key: STORAGE_DRIVER
+        value: s3
+      - key: STORAGE_ENDPOINT
+        sync: false
+      - key: STORAGE_REGION
+        value: auto
+      - key: STORAGE_BUCKET
+        sync: false
+      - key: STORAGE_ACCESS_KEY
+        sync: false
+      - key: STORAGE_SECRET_KEY
+        sync: false
+      - key: STORAGE_FORCE_PATH_STYLE
+        value: "true"
+      # ---- optional ----
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_ZONE_ID
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: LOG_LEVEL
+        value: info
