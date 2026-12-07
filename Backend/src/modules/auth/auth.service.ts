@@ -7,7 +7,6 @@ import {
   findLoginUser,
   findRefreshToken,
   findUserById,
-  insertAuthAudit,
   listUserCompanies,
 } from './auth.repository.js';
 import { hashPassword, validatePassword, verifyPassword } from './password.js';
@@ -66,7 +65,6 @@ async function recordLoginFailure(
         client,
       );
     }
-    await insertAuthAudit(client, 'login_failed', userId, metadata);
   });
 }
 
@@ -153,7 +151,6 @@ export async function login(input: LoginInput, metadata: RequestMetadata): Promi
       [user.id, hashRefreshToken(refreshToken), refreshLifetimeDays, metadata.userAgent, metadata.ip],
       client,
     );
-    await insertAuthAudit(client, 'login', user.id, metadata);
   });
 
   return {
@@ -305,7 +302,6 @@ export async function changePassword(
       [userId],
       client,
     );
-    await insertAuthAudit(client, 'password_change', userId, metadata);
   });
 }
 

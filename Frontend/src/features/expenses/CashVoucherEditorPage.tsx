@@ -47,6 +47,7 @@ export function CashVoucherEditorPage() {
   const [siteName, setSiteName] = useState('');
   const [accountId, setAccountId] = useState('acc-5200');
   const [accountName, setAccountName] = useState('Site Office, Safety & Utilities');
+  const [paidFromAccountId, setPaidFromAccountId] = useState('');
   const [purpose, setPurpose] = useState('');
   const [amount, setAmount] = useState('0.00');
   const [notes, setNotes] = useState('');
@@ -66,6 +67,7 @@ export function CashVoucherEditorPage() {
       setSiteName(existing.siteName ?? '');
       setAccountId(existing.accountId);
       setAccountName(existing.accountName);
+      setPaidFromAccountId('');
       setPurpose(existing.purpose);
       setAmount(existing.amount);
       setNotes(existing.notes);
@@ -113,9 +115,17 @@ export function CashVoucherEditorPage() {
 
   const handleTransition = async (status: 'approved' | 'paid') => {
     if (!existing) return;
+    if (status === 'paid' && (!accountId || !paidFromAccountId)) {
+      setFormError(new Error('Select the expense account and paid-from account before paying.'));
+      return;
+    }
     setSaving(true);
     try {
-      await transitionVoucherStatus(existing.id, status);
+      await transitionVoucherStatus(
+        existing.id,
+        status,
+        status === 'paid' ? { expenseAccountId: accountId, paidFromAccountId } : undefined,
+      );
       await qc.invalidateQueries({ queryKey: ['cash-voucher', existing.id] });
       await qc.invalidateQueries({ queryKey: ['cash-vouchers'] });
       pushToast({ title: `Voucher ${status}`, message: existing.number, variant: 'success' });
@@ -275,6 +285,18 @@ export function CashVoucherEditorPage() {
               onChange={(acc) => {
                 setAccountId(acc?.id ?? '');
                 setAccountName(acc?.name ?? '');
+                setDirty(true);
+              }}
+            />
+            <AccountPicker
+              id="cv-paid-from"
+              label="Paid From"
+              filterTypes={['asset']}
+              filterSubtypes={['cash', 'bank']}
+              disabled={isLocked}
+              value={paidFromAccountId}
+              onChange={(acc) => {
+                setPaidFromAccountId(acc?.id ?? '');
                 setDirty(true);
               }}
             />

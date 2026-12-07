@@ -630,30 +630,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('exports feature', () => {
     await processJobById(data.jobId);
   }, 120_000);
 
-  it('writes an audit_logs row for every export', async () => {
-    const s = await buildScenario();
-    const before = await query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM audit_logs
-        WHERE company_id = $1 AND action = 'export'`,
-      [s.companyId],
-    );
-    const res = await postExport(s.headers, 'invoices', 'xlsx', {});
-    expect(res.status).toBe(200);
-    const after = await query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM audit_logs
-        WHERE company_id = $1 AND action = 'export'`,
-      [s.companyId],
-    );
-    expect(Number(after.rows[0]!.count)).toBe(Number(before.rows[0]!.count) + 1);
-    const latest = await query<{ nv: string }>(
-      `SELECT new_values::text AS nv FROM audit_logs
-        WHERE company_id = $1 AND action = 'export'
-        ORDER BY id DESC LIMIT 1`,
-      [s.companyId],
-    );
-    expect(latest.rows[0]!.nv).toContain('invoices');
-  }, 120_000);
-
   it('validates input and enforces auth and permissions', async () => {
     const s = await buildScenario();
     // bad type / format

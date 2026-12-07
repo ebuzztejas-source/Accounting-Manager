@@ -43,7 +43,8 @@ export function ReconciliationPage() {
 
   const { data: session, isLoading, error, refetch } = useQuery({
     queryKey: ['reconciliation', id],
-    queryFn: () => getReconciliation(id || 'rec-1'),
+    queryFn: () => getReconciliation(id ?? ''),
+    enabled: !!id,
   });
 
   const { data: history = [] } = useQuery({

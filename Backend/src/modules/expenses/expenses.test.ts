@@ -287,7 +287,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('expenses feature', () => {
     expect(rows.some((r) => r.id === attachment.id)).toBe(true);
   });
 
-  it('creates a download URL and writes a view_receipt audit row', async () => {
+  it('creates a download URL for a receipt', async () => {
     const company = await createTestCompany('owner');
     const headers = await headersFor('owner', company.userId, company.companyId);
     const expense = await createExpense(headers, company.companyId);
@@ -298,13 +298,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('expenses feature', () => {
     const body = (await res.json()).data;
     expect(body.url).toContain('memory://get/');
     expect(body.expiresIn).toBe(300);
-
-    const audit = await query<{ action: string }>(
-      `SELECT action FROM audit_logs
-        WHERE action = 'view_receipt' AND entity_id = $1 AND company_id = $2`,
-      [attachment.id, company.companyId],
-    );
-    expect(audit.rows.length).toBeGreaterThanOrEqual(1);
   });
 
   it('posts an expense with a balanced journal and voids it', async () => {

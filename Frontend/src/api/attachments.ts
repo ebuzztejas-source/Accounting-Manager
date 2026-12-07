@@ -1,4 +1,4 @@
-import { apiRequest, ApiClientError, generateRequestId } from './client';
+import { apiRequest, ApiClientError, generateRequestId, isModuleMocked } from './client';
 import type { AttachmentItem } from './types';
 
 export type AttachmentEntityType =
@@ -151,6 +151,27 @@ export async function uploadReceipt(
     body: { storageKey: presign.data.storageKey },
   });
   return viewToAttachmentItem(confirmed.data);
+}
+
+/**
+ * Upload a pending dropzone file against a saved entity, then remove any
+ * other attachments on that entity (these editors manage a single receipt).
+ * No-op in mock mode or when the item has no local File.
+ */
+export async function uploadPendingReceipt(
+  entityType: AttachmentEntityType,
+  entityId: string,
+  item: AttachmentItem | null | undefined
+): Promise<void> {
+  const file = item?.file;
+  if (!file || isModuleMocked('attachments')) return;
+  const uploaded = await uploadReceipt(entityType, entityId, file);
+  const existing = await listEntityAttachments(entityType, entityId);
+  for (const other of existing) {
+    if (other.id !== uploaded.id) {
+      await deleteAttachment(other.id).catch(() => undefined);
+    }
+  }
 }
 
 export async function getAttachmentDownloadUrl(id: string): Promise<string> {

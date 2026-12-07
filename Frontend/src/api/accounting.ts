@@ -26,7 +26,7 @@ export async function listAccounts(companyId: string, params: ListAccountsParams
     const res = await apiRequest<Account[], ListAccountsParams>({
       method: 'GET',
       url:
-        `/api/v1/accounts?limit=${params.limit ?? 200}` +
+        `/api/v1/accounts?limit=${params.limit ?? 100}` +
         (params.search?.trim() ? `&q=${encodeURIComponent(params.search.trim())}` : '') +
         (params.active !== undefined ? `&active=${params.active}` : '') +
         (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
@@ -132,7 +132,7 @@ export async function listJournalEntries(companyId: string): Promise<JournalEntr
     const res = await apiRequest<JournalEntry[], Record<string, string>>({
       method: 'GET',
       url:
-        `/api/v1/journal-entries?limit=200` +
+        `/api/v1/journal-entries?limit=100` +
         (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
       mapResponse: (data) => {
         const list = Array.isArray(data) ? data : (data as { entries?: BackendJournalEntryView[] }).entries ?? [];
@@ -327,7 +327,7 @@ export async function getLedgerStatement(query: LedgerQuery): Promise<{
       rows: LedgerRow[];
     }, { from?: string; to?: string; limit?: number; cursor?: string }>({
       method: 'GET',
-      url: `${LEDGER_ENDPOINTS[query.entityType](query.entityId)}?limit=500` +
+      url: `${LEDGER_ENDPOINTS[query.entityType](query.entityId)}?limit=100` +
         (query.fromDate ? `&from=${query.fromDate}` : '') +
         (query.toDate ? `&to=${query.toDate}` : '') +
         (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),

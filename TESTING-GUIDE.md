@@ -94,18 +94,15 @@ Test as **owner** unless noted. Each row: do this → expect this.
 - Request Excel/PDF → small file downloads directly; large → "Preparing your file" toast → job polls → auto-download.
 - Failed job shows error + Retry. `/debug` shows `X-Cache: HIT` on repeat report loads.
 
-### 11. Activity log `/audit`
-- Every create/post/pay/approve above appears with the right user; click a row → diff drawer shows old → new values; entity history tab lists the record's timeline.
-
-### 12. Backups `/backups`
+### 11. Backups `/backups`
 - Status from `GET /backups`; **Run backup now** → status `running` → `ok`. Stale (>26 h since last success) shows a red warning.
 
-### 13. Settings `/settings/*`
+### 12. Settings `/settings/*`
 - `/settings/company` — edit company profile/TIN.
 - `/settings/users` — invite/deactivate users, assign roles (owner only).
 - `/settings/tax-rates`, `/settings/numbering` — VAT rate, document numbering.
 
-### 14. Permissions spot-check
+### 13. Permissions spot-check
 - Login as each role → sidebar hides forbidden items; typing a forbidden URL directly shows access-denied or redirects.
 - Key rules: `hr_payroll` sees payroll but not ledger; `accountant` reads payroll but cannot approve; `viewer` read-only; `data_entry` cannot approve/pay.
 
@@ -136,8 +133,6 @@ JOIN bills b ON b.id = pa.bill_id ORDER BY p.created_at DESC LIMIT 5;
 -- payroll run status
 SELECT year, month, status FROM payroll_runs ORDER BY created_at DESC LIMIT 3;
 
--- audit trail
-SELECT created_at, user_id, entity_type, action FROM audit_logs ORDER BY created_at DESC LIMIT 10;
 ```
 
 ## Fresh start (wipe everything)

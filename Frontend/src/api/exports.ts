@@ -1,6 +1,6 @@
 import { API_BASE_URL } from './auth';
 import { getAccessToken } from '../auth/session';
-import { apiRequest } from './client';
+import { apiRequest, getActiveCompanyId } from './client';
 import { mockDelay } from './mock/helpers';
 import { mockDb } from './mock/store';
 import type { ExportJob } from './types';
@@ -40,6 +40,19 @@ export function exportTypeForReport(reportKey: string): string {
     case 'payables-ageing': return 'ageing-payables';
     default: return reportKey;
   }
+}
+
+/** Backend POST /exports accepted types (mirrors EXPORT_TYPES in exports.service.ts). */
+const BACKEND_EXPORT_TYPES = new Set([
+  'invoices', 'bills', 'quotations', 'expenses', 'payments', 'journal',
+  'ledger-account', 'ledger-contact',
+  'profit-loss', 'balance-sheet', 'trial-balance', 'vat',
+  'ageing-receivables', 'ageing-payables',
+  'payroll-register', 'payroll-statutory',
+]);
+
+export function isExportableReport(reportKey: string): boolean {
+  return BACKEND_EXPORT_TYPES.has(exportTypeForReport(reportKey));
 }
 
 export async function requestExport(req: ExportRequestParams): Promise<ExportRequestResult> {
@@ -147,7 +160,10 @@ export async function runExportAndDownload(
 export async function openDocumentPdf(path: string): Promise<void> {
   const token = getAccessToken();
   const res = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { Authorization: `Bearer ${token ?? 'tas-session-token'}` },
+    headers: {
+      Authorization: `Bearer ${token ?? 'tas-session-token'}`,
+      'X-Company-Id': getActiveCompanyId(),
+    },
   });
   if (!res.ok) throw new Error(`PDF download failed (${res.status})`);
   const blob = await res.blob();

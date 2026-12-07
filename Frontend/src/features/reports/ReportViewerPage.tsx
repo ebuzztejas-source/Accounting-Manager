@@ -4,6 +4,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Download, FileSpreadsheet, FileText, Printer } from 'lucide-react';
 import {
   exportTypeForReport,
+  isExportableReport,
   runExportAndDownload,
 } from '../../api/exports';
 import { listProjects } from '../../api/projects';
@@ -203,24 +204,28 @@ export function ReportViewerPage() {
               <Download className="w-4 h-4 text-[#64748B]" />
               <span>Export CSV</span>
             </button>
-            <button
-              type="button"
-              disabled={!report || exporting !== null}
-              onClick={() => handleExport('xlsx')}
-              className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px] disabled:opacity-50"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-[#0E9F8E]" />
-              <span>{exporting === 'xlsx' ? 'Preparing…' : 'Export Excel'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={!report || exporting !== null}
-              onClick={() => handleExport('pdf')}
-              className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px] disabled:opacity-50"
-            >
-              <FileText className="w-4 h-4 text-[#B91C1C]" />
-              <span>{exporting === 'pdf' ? 'Preparing…' : 'Export PDF'}</span>
-            </button>
+            {isExportableReport(reportKey) && (
+              <>
+                <button
+                  type="button"
+                  disabled={!report || exporting !== null}
+                  onClick={() => handleExport('xlsx')}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px] disabled:opacity-50"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-[#0E9F8E]" />
+                  <span>{exporting === 'xlsx' ? 'Preparing…' : 'Export Excel'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!report || exporting !== null}
+                  onClick={() => handleExport('pdf')}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px] disabled:opacity-50"
+                >
+                  <FileText className="w-4 h-4 text-[#B91C1C]" />
+                  <span>{exporting === 'pdf' ? 'Preparing…' : 'Export PDF'}</span>
+                </button>
+              </>
+            )}
           </div>
         }
         primaryAction={

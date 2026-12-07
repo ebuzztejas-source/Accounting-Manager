@@ -9,6 +9,7 @@ import {
   createReconciliation,
   getReconciliation,
   getSuggestions,
+  listReconciliations,
   matchLines,
   reconciliationReport,
   unmatchItem,
@@ -48,6 +49,11 @@ function companyId(req: Request): string {
 export const createReconciliationController = asyncHandler(async (req, res) => {
   const data = await createReconciliation(companyId(req), requestBody(req), metadata(req));
   res.status(201).json({ data, meta: {} });
+});
+
+export const listReconciliationsController = asyncHandler(async (req, res) => {
+  const data = await listReconciliations(companyId(req));
+  res.json({ data, meta: {} });
 });
 
 export const getReconciliationController = asyncHandler(async (req, res) => {

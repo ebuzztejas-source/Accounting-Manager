@@ -181,6 +181,8 @@ export interface AttachmentItem {
   sizeBytes: number;
   uploadedAt: string;
   previewUrl: string;
+  /** Local File for a not-yet-uploaded attachment (real backend only). */
+  file?: File;
 }
 
 export interface TimelineEvent {
@@ -655,6 +657,5 @@ export interface DashboardSummary {
     profit: Money;
   }>;
   overdueInvoices: Invoice[];
-  recentActivity: AuditLogEntry[];
   cashByAccount: BankAccount[];
 }

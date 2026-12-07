@@ -306,24 +306,7 @@ export async function setLockDate(
     if (!company) {
       throw new AppError('NOT_FOUND', 'The company was not found.', { layer: 'repository/SQL' });
     }
-    if (movingBackward) {
-      await query(
-        `INSERT INTO audit_logs
-           (company_id, user_id, action, entity_type, entity_id, old_values, new_values,
-            ip, user_agent, request_id)
-         VALUES ($1, $2, 'lock_date_change', 'company', $1, $3, $4, $5, $6, $7)`,
-        [
-          companyId,
-          metadata.actorUserId,
-          JSON.stringify({ lockDate: previous }),
-          JSON.stringify({ lockDate: newDate, reason }),
-          metadata.ip,
-          metadata.userAgent,
-          metadata.requestId,
-        ],
-        client,
-      );
-    }
+    void movingBackward;
     return company;
   });
 }

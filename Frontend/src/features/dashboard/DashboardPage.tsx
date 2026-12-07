@@ -23,7 +23,7 @@ import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { Skeleton, TableSkeleton } from '../../components/Skeleton';
 import { StatusChip } from '../../components/StatusChip';
-import { formatDate, formatDateTime } from '../../lib/dates';
+import { formatDate } from '../../lib/dates';
 import { formatTZS } from '../../lib/money';
 
 function useWidget(companyId: string | null, widget: DashboardWidget) {
@@ -68,13 +68,11 @@ export function DashboardPage() {
   const balancesQuery = useWidget(companyId, 'balances');
   const cashQuery = useWidget(companyId, 'cash');
   const overviewQuery = useWidget(companyId, 'overview');
-  const activityQuery = useWidget(companyId, 'activity');
 
   const pl = plQuery.data?.pl;
   const balances = balancesQuery.data?.balances;
   const cash = cashQuery.data?.cash;
   const overview = overviewQuery.data?.overview;
-  const activity = activityQuery.data?.activity;
 
   return (
     <div>
@@ -295,36 +293,6 @@ export function DashboardPage() {
                         <div className="text-xs text-[#64748B] tabular-nums">{b.accountNumber}</div>
                       </div>
                       <MoneyCell amount={b.ledgerBalance} className="text-sm font-semibold" />
-                    </div>
-                  ))}
-                </div>
-              )
-            ) : null}
-          </div>
-
-          {/* Recent Activity */}
-          <div className="card-surface p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-[#0F172A]">Recent Activity</h2>
-              <Link to="/audit" className="text-xs font-medium text-[#1E5AA8] hover:underline">
-                Full log
-              </Link>
-            </div>
-            {activityQuery.isLoading ? (
-              <Skeleton className="h-36 w-full" />
-            ) : activityQuery.error ? (
-              <WidgetError query={activityQuery} label="Recent activity" />
-            ) : activity ? (
-              activity.recentActivity.length === 0 ? (
-                <div className="text-sm text-[#64748B] py-4 text-center">No recent activity.</div>
-              ) : (
-                <div className="divide-y divide-[#E2E8F0]">
-                  {activity.recentActivity.map((act) => (
-                    <div key={act.id} className="py-2">
-                      <div className="text-xs font-medium text-[#0F172A]">{act.summary}</div>
-                      <div className="text-[11px] text-[#64748B] mt-0.5">
-                        {act.userName} · {formatDateTime(act.timestamp)}
-                      </div>
                     </div>
                   ))}
                 </div>

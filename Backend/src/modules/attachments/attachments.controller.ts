@@ -64,7 +64,7 @@ export const listAttachmentsController = asyncHandler(async (req, res) => {
 });
 
 export const attachmentUrlController = asyncHandler(async (req, res) => {
-  const result = await attachmentDownloadUrl(companyId(req), req.params.id ?? '', metadata(req));
+  const result = await attachmentDownloadUrl(companyId(req), req.params.id ?? '');
   res.json({ data: result, meta: {} });
 });
 

@@ -163,7 +163,6 @@ describe('I6 — dashboard widget isolation', () => {
           profitByProject: [],
           overdueInvoices: [],
         })),
-      http.get(`${API}/audit`, () => ok([])),
     );
     wrap(
       <Routes>
@@ -252,68 +251,10 @@ describe('I6 — exports', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Audit log — diff drawer + backups stale
+// Backups — stale warning
 // ---------------------------------------------------------------------------
 
-describe('I6 — audit & backups', () => {
-  it('activity log maps API entries and the diff shows old and new values', async () => {
-    const { ActivityLogPage } = await import('../features/audit/ActivityLogPage');
-    server.use(
-      http.get(`${API}/audit`, ({ request }) => {
-        expect(new URL(request.url).searchParams.get('limit')).toBe('100');
-        return ok([
-          {
-            id: 'log-1',
-            companyId: 'comp-1',
-            userId: 'u1',
-            userName: 'Amina Mwakyusa',
-            userEmail: 'amina@example.com',
-            action: 'update',
-            entityType: 'invoices',
-            entityId: 'inv-1',
-            recordLabel: 'INV-2026-0042',
-            oldValues: { dueDate: '2026-01-01', status: 'draft' },
-            newValues: { dueDate: '2026-02-15', status: 'posted' },
-            changes: [
-              { field: 'dueDate', before: '2026-01-01', after: '2026-02-15' },
-              { field: 'status', before: 'draft', after: 'posted' },
-            ],
-            ip: null,
-            userAgent: null,
-            requestId: 'req-1',
-            createdAt: '2026-01-10T09:00:00Z',
-          },
-        ]);
-      }),
-      http.get(`${API}/audit/history/invoices/inv-1`, () =>
-        ok({
-          entityType: 'invoices',
-          entityId: 'inv-1',
-          entries: [
-            {
-              id: 'log-1', companyId: 'comp-1', userId: 'u1', userName: 'Amina', userEmail: null,
-              action: 'update', entityType: 'invoices', entityId: 'inv-1', recordLabel: 'INV-2026-0042',
-              oldValues: {}, newValues: {}, changes: [], ip: null, userAgent: null, requestId: null,
-              createdAt: '2026-01-10T09:00:00Z',
-            },
-          ],
-        })),
-    );
-    wrap(
-      <Routes>
-        <Route path="/audit" element={<ActivityLogPage />} />
-      </Routes>,
-      '/audit',
-    );
-    await screen.findByText('INV-2026-0042', {}, { timeout: 8000 });
-    fireEvent.click(screen.getByText('Diff'));
-    await screen.findByText('dueDate', {}, { timeout: 8000 });
-    expect(screen.getByText('2026-01-01')).toBeTruthy();
-    expect(screen.getByText('2026-02-15')).toBeTruthy();
-    expect(screen.getByText('draft')).toBeTruthy();
-    expect(screen.getByText('posted')).toBeTruthy();
-  }, 15000);
-
+describe('I6 — backups', () => {
   it('stale backup shows the red warning', async () => {
     const { BackupsPage } = await import('../features/audit/BackupsPage');
     server.use(

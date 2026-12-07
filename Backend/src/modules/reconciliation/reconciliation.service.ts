@@ -168,6 +168,19 @@ async function summarize(
   };
 }
 
+export async function listReconciliations(
+  companyId: string,
+): Promise<ReconciliationView[]> {
+  const result = await query<ReconciliationView>(
+    `SELECT ${recColumns} FROM bank_reconciliations r
+      WHERE r.company_id = $1
+      ORDER BY r.created_at DESC
+      LIMIT 200`,
+    [companyId],
+  );
+  return result.rows;
+}
+
 export async function getReconciliation(
   companyId: string,
   id: string,

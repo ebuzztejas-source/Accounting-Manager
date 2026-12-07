@@ -21,7 +21,7 @@ export async function listEmployees(companyId: string): Promise<Employee[]> {
   do {
     const res: ApiResponse<Employee[]> = await apiRequest<Employee[], { cursor?: string; limit?: number; q?: string; isActive?: boolean }>({
       method: 'GET',
-      url: `/api/v1/employees?limit=200` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      url: `/api/v1/employees?limit=100` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
       mapResponse: (data) => {
         const list = Array.isArray(data)
           ? (data as BackendEmployeeView[])
@@ -80,7 +80,7 @@ export async function listAdvances(companyId: string): Promise<SalaryAdvance[]> 
   do {
     const res: ApiResponse<SalaryAdvance[]> = await apiRequest<SalaryAdvance[], { cursor?: string; limit?: number }>({
       method: 'GET',
-      url: `/api/v1/salary-advances?limit=200` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      url: `/api/v1/salary-advances?limit=100` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
       mapResponse: (data) => {
         const list = Array.isArray(data)
           ? (data as BackendAdvanceView[])
@@ -141,7 +141,7 @@ export async function listPayrollRuns(companyId: string): Promise<PayrollRun[]> 
   do {
     const res: ApiResponse<PayrollRun[]> = await apiRequest<PayrollRun[], { cursor?: string; limit?: number; year?: number }>({
       method: 'GET',
-      url: `/api/v1/payroll/runs?limit=200` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      url: `/api/v1/payroll/runs?limit=100` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
       mapResponse: (data) => {
         const list = Array.isArray(data)
           ? (data as BackendPayrollRunView[])

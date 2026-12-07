@@ -65,7 +65,7 @@ export function BankAccountsPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {accounts.map((b) => {
-            const activeSession = recons.find((r) => r.bankAccountId === b.id && r.status === 'in_progress') ?? recons[0];
+            const activeSession = recons.find((r) => r.bankAccountId === b.id && r.status === 'in_progress');
             return (
               <div key={b.id} className="card-surface p-5 flex flex-col justify-between">
                 <div>
@@ -92,11 +92,13 @@ export function BankAccountsPage() {
                   {can('reconcile_bank') && (
                     <button
                       type="button"
-                      onClick={() => navigate(`/banking/reconcile/${activeSession?.id ?? b.id}`)}
+                      onClick={() =>
+                        navigate(activeSession ? `/banking/reconcile/${activeSession.id}` : '/banking/import')
+                      }
                       className="inline-flex items-center gap-1 text-xs font-medium text-[#1E5AA8] hover:underline"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      Reconcile
+                      {activeSession ? 'Reconcile' : 'Import statement'}
                     </button>
                   )}
                 </div>

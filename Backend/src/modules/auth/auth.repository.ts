@@ -1,5 +1,5 @@
 import { pool, query, type Queryable } from '../../db.js';
-import type { PublicUser, RequestMetadata, UserCompany } from './auth.types.js';
+import type { PublicUser, UserCompany } from './auth.types.js';
 
 export interface LoginUserRow extends PublicUser {
   passwordHash: string;
@@ -51,21 +51,6 @@ export async function listUserCompanies(userId: string): Promise<UserCompany[]> 
     [userId],
   );
   return result.rows;
-}
-
-export async function insertAuthAudit(
-  executor: Queryable,
-  action: 'login' | 'login_failed' | 'password_change',
-  userId: string | null,
-  metadata: RequestMetadata,
-): Promise<void> {
-  await query(
-    `INSERT INTO audit_logs
-       (user_id, action, entity_type, entity_id, ip, user_agent, request_id)
-     VALUES ($1, $2, 'user', $1, $3, $4, $5)`,
-    [userId, action, metadata.ip, metadata.userAgent, metadata.requestId],
-    executor,
-  );
 }
 
 export async function findRefreshToken(

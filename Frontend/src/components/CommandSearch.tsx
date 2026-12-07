@@ -51,7 +51,7 @@ export function CommandSearch() {
       { id: 'nav-inv', group: 'Quick Navigation', title: 'New Invoice', subtitle: 'Sales / Invoices', to: '/sales/invoices/new' },
       { id: 'nav-bill', group: 'Quick Navigation', title: 'New Bill', subtitle: 'Purchases / Bills', to: '/purchases/bills/new' },
       { id: 'nav-exp', group: 'Quick Navigation', title: 'New Expense', subtitle: 'Expenses', to: '/expenses/new' },
-      { id: 'nav-rec', group: 'Quick Navigation', title: 'Bank Reconciliation', subtitle: 'Banking workspace', to: '/banking/reconcile/rec-1' },
+      { id: 'nav-rec', group: 'Quick Navigation', title: 'Bank Reconciliation', subtitle: 'Banking workspace', to: '/banking/accounts' },
       { id: 'nav-vat', group: 'Quick Navigation', title: 'VAT Report (18%)', subtitle: 'Reports', to: '/reports/vat-report' },
     ];
 

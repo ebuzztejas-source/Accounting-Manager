@@ -61,7 +61,6 @@ import { UsersRolesPage } from './features/settings/UsersRolesPage';
 import { TaxRatesPage } from './features/settings/TaxRatesPage';
 import { NumberingSettingsPage } from './features/settings/NumberingSettingsPage';
 
-import { ActivityLogPage } from './features/audit/ActivityLogPage';
 import { BackupsPage } from './features/audit/BackupsPage';
 import { DebugLogsPage } from './features/debug/DebugLogsPage';
 
@@ -183,7 +182,6 @@ const router = createBrowserRouter([
       { path: 'settings/numbering', element: <RequirePermission permission="manage_settings"><NumberingSettingsPage /></RequirePermission> },
 
       // Activity Log, Backups, and Developer Debug
-      { path: 'audit', element: <RequirePermission permission="view_audit"><ActivityLogPage /></RequirePermission> },
       { path: 'backups', element: <RequirePermission permission="view_audit"><BackupsPage /></RequirePermission> },
       { path: 'debug', element: <RequirePermission permission="view_audit"><DebugLogsPage /></RequirePermission> },
 

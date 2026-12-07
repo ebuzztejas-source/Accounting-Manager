@@ -271,7 +271,6 @@ export async function listAttachments(
 export async function attachmentDownloadUrl(
   companyId: string,
   id: string,
-  metadata: RequestMetadata & { actorUserId: string },
 ): Promise<{ url: string; expiresIn: number }> {
   uuid(id, 'id');
   const result = await query<{ id: string; storageKey: string }>(
@@ -283,19 +282,6 @@ export async function attachmentDownloadUrl(
   if (!attachment) {
     throw new AppError('NOT_FOUND', 'The attachment was not found.', { layer: 'repository/SQL' });
   }
-  await query(
-    `INSERT INTO audit_logs (company_id, user_id, action, entity_type, entity_id,
-                             ip, user_agent, request_id)
-     VALUES ($1,$2,'view_receipt','attachment',$3,$4,$5,$6)`,
-    [
-      companyId,
-      metadata.actorUserId,
-      id,
-      metadata.ip,
-      metadata.userAgent,
-      metadata.requestId || null,
-    ],
-  );
   const url = await getStorage().presignGet(attachment.storageKey, DOWNLOAD_TTL_SECONDS);
   return { url, expiresIn: DOWNLOAD_TTL_SECONDS };
 }

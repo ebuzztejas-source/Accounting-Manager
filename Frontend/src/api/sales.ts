@@ -1,5 +1,6 @@
 import { addMoney, cmpMoney, isPositiveMoney, subMoney, sumMoney } from '../lib/money';
 import { apiRequest, isModuleMocked } from './client';
+import { uploadPendingReceipt } from './attachments';
 import {
   invoiceViewToInvoice,
   lineItemToBackendItem,
@@ -203,6 +204,9 @@ export async function saveQuotation(
     },
   });
   const saved = res.data;
+  if (saved?.id) {
+    await uploadPendingReceipt('quotation', saved.id, payload.attachments?.[0]);
+  }
   // Real path: POST /quotations only creates a draft — "post" means send it.
   if (
     payload.postNow &&
@@ -416,6 +420,9 @@ export async function saveInvoice(
     },
   });
   const saved = res.data;
+  if (saved?.id) {
+    await uploadPendingReceipt('invoice', saved.id, payload.attachments?.[0]);
+  }
   if (payload.postNow && !isModuleMocked('invoices') && saved?.id && saved.status === 'draft') {
     const posted = await apiRequest<Invoice>({
       method: 'POST',
@@ -461,7 +468,7 @@ export async function voidInvoice(id: string, reason: string): Promise<Invoice> 
 export async function listPaymentsReceived(companyId: string): Promise<PaymentReceived[]> {
   const res = await apiRequest<PaymentReceived[]>({
     method: 'GET',
-    url: `/api/v1/payments?direction=received&limit=200`,
+    url: `/api/v1/payments?direction=received&limit=100`,
     mapResponse: (data) => (data as BackendPaymentView[]).map(paymentViewToReceived),
     mockHandler: async () => {
       await mockDelay();

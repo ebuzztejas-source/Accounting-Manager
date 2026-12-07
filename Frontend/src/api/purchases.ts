@@ -1,5 +1,6 @@
 import { addMoney, cmpMoney, isPositiveMoney, subMoney, sumMoney } from '../lib/money';
 import { apiRequest, isModuleMocked } from './client';
+import { uploadPendingReceipt } from './attachments';
 import { billViewToBill, lineItemToBackendItem, type BackendBillView } from './mappers';
 import { assertPermission, mockDelay, paginateKeyset, throwNotFound, throwValidationError } from './mock/helpers';
 import { appendAuditLog, mockDb, nextDocNumber } from './mock/store';
@@ -219,6 +220,9 @@ export async function saveBill(
     },
   });
   const saved = res.data;
+  if (saved?.id) {
+    await uploadPendingReceipt('bill', saved.id, payload.receiptAttachment);
+  }
   if (payload.postNow && !isModuleMocked('bills') && saved?.id && saved.status === 'draft') {
     const posted = await apiRequest<Bill>({
       method: 'POST',
@@ -264,7 +268,7 @@ export async function voidBill(id: string, reason: string): Promise<Bill> {
 export async function listPaymentsMade(companyId: string): Promise<PaymentMade[]> {
   const res = await apiRequest<PaymentMade[]>({
     method: 'GET',
-    url: `/api/v1/payments?direction=paid&limit=200`,
+    url: `/api/v1/payments?direction=paid&limit=100`,
     mapResponse: (data) => (data as BackendPaymentView[]).map(paymentViewToMade),
     mockHandler: async () => {
       await mockDelay();

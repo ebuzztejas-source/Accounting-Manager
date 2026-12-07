@@ -51,6 +51,7 @@ export function AttachmentDropzone({
           sizeBytes: file.size,
           uploadedAt: new Date().toISOString(),
           previewUrl,
+          file,
         });
         setProgress(null);
       }, 180);

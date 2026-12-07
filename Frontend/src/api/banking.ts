@@ -22,7 +22,7 @@ export async function listBankAccounts(companyId: string): Promise<BankAccount[]
   do {
     const res: ApiResponse<BankAccount[]> = await apiRequest<BankAccount[], { cursor?: string; limit?: number }>({
       method: 'GET',
-      url: `/api/v1/bank-accounts?limit=200` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      url: `/api/v1/bank-accounts?limit=100` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
       mapResponse: (data) => {
         const list = Array.isArray(data)
           ? (data as BackendBankAccountView[])
@@ -258,11 +258,10 @@ function recSummaryToSession(s: BackendRecSummary, bankAccountName = ''): Reconc
 }
 
 export async function listReconciliations(companyId: string): Promise<ReconciliationSession[]> {
-  // Backend has no GET /bank/reconciliations list endpoint; sessions are
-  // reached via bank account → statement → reconciliation id.
-  const res = await apiRequest<ReconciliationSession[]>({
+  const res = await apiRequest<ReconciliationSession[], BackendRecSummary[]>({
     method: 'GET',
     url: '/api/v1/bank/reconciliations',
+    mapResponse: (data) => (data as BackendRecSummary[]).map((s) => recSummaryToSession(s)),
     mockHandler: async () => {
       await mockDelay();
       return { data: mockDb.reconciliations.filter((r) => r.companyId === companyId) };
@@ -318,7 +317,7 @@ async function fetchAllStatementLines(statementId: string): Promise<BankStatemen
   do {
     const res: ApiResponse<BankStatementLine[]> = await apiRequest<BankStatementLine[], { cursor?: string }>({
       method: 'GET',
-      url: `/api/v1/bank/statements/${statementId}/lines?limit=500` +
+      url: `/api/v1/bank/statements/${statementId}/lines?limit=100` +
         (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
       mapResponse: (data) => {
         const list = Array.isArray(data)

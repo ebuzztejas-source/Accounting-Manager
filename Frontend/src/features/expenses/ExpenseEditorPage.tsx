@@ -45,6 +45,7 @@ export function ExpenseEditorPage() {
   const [siteName, setSiteName] = useState('');
   const [accountId, setAccountId] = useState('acc-5200');
   const [accountName, setAccountName] = useState('Site Office, Safety & Utilities');
+  const [paidFromAccountId, setPaidFromAccountId] = useState('');
   const [description, setDescription] = useState('');
   const [subtotal, setSubtotal] = useState('0.00');
   const [includeVat, setIncludeVat] = useState(true);
@@ -65,6 +66,7 @@ export function ExpenseEditorPage() {
       setSiteName(existing.siteName ?? '');
       setAccountId(existing.accountId);
       setAccountName(existing.accountName);
+      setPaidFromAccountId(existing.paidFromAccountId ?? '');
       setDescription(existing.description);
       setSubtotal(existing.subtotal);
       setIncludeVat(Number(existing.vatAmount) > 0);
@@ -80,8 +82,8 @@ export function ExpenseEditorPage() {
 
   const handleSave = async () => {
     setFormError(null);
-    if (!supplierName.trim() || !projectId || !description.trim()) {
-      setFormError(new Error('Payee, project, and description are required.'));
+    if (!supplierName.trim() || !projectId || !description.trim() || !paidFromAccountId) {
+      setFormError(new Error('Payee, project, description, and paid-from account are required.'));
       return;
     }
     setSaving(true);
@@ -96,6 +98,7 @@ export function ExpenseEditorPage() {
         siteName: siteName || undefined,
         accountId,
         accountName,
+        paidFromAccountId,
         description,
         subtotal,
         vatAmount,
@@ -267,6 +270,20 @@ export function ExpenseEditorPage() {
             onChange={(acc) => {
               setAccountId(acc?.id ?? '');
               setAccountName(acc?.name ?? '');
+              setDirty(true);
+            }}
+          />
+
+          <AccountPicker
+            id="exp-paid-from"
+            label="Paid From"
+            filterTypes={['asset']}
+            filterSubtypes={['cash', 'bank']}
+            required
+            disabled={isLocked}
+            value={paidFromAccountId}
+            onChange={(acc) => {
+              setPaidFromAccountId(acc?.id ?? '');
               setDirty(true);
             }}
           />

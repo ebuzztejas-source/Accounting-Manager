@@ -73,12 +73,21 @@ export const createCompanyController = asyncHandler(async (req, res) => {
   );
   const isSuperAdmin = user.rows[0]?.isSuperAdmin === true;
   if (!isSuperAdmin) {
+    const memberships = await query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM company_users
+        WHERE user_id = $1 AND is_active = TRUE`,
+      [userId],
+    );
     const ownerShip = await query<{ count: number }>(
       `SELECT count(*)::int AS count FROM company_users
         WHERE user_id = $1 AND role = 'owner' AND is_active = TRUE`,
       [userId],
     );
-    if ((ownerShip.rows[0]?.count ?? 0) === 0) {
+    const memberCount = memberships.rows[0]?.count ?? 0;
+    const ownerCount = ownerShip.rows[0]?.count ?? 0;
+    // First-run bootstrap: a user with no company at all may create the first
+    // one (they become its owner). Afterwards only owners/super-admins can.
+    if (memberCount > 0 && ownerCount === 0) {
       throw new AppError('FORBIDDEN', 'Only an owner or super admin can create a company.', {
         layer: 'auth',
       });

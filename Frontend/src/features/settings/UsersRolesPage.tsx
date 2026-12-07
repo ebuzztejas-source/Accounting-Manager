@@ -19,6 +19,7 @@ const inviteSchema = z.object({
   name: z.string().min(2, 'Full name is required'),
   email: z.string().email('Enter a valid work email'),
   role: z.enum(['owner', 'accountant', 'data_entry', 'hr_payroll', 'viewer']),
+  password: z.string().min(8, 'Password must be at least 8 characters'),
 });
 
 type InviteFormValues = z.infer<typeof inviteSchema>;
@@ -43,19 +44,19 @@ export function UsersRolesPage() {
     formState: { errors },
   } = useForm<InviteFormValues>({
     resolver: zodResolver(inviteSchema),
-    defaultValues: { name: '', email: '', role: 'accountant' },
+    defaultValues: { name: '', email: '', role: 'accountant', password: '' },
   });
 
   const inviteMutation = useMutation({
-    mutationFn: (vals: InviteFormValues) => inviteUser(vals.name, vals.email, vals.role),
+    mutationFn: (vals: InviteFormValues) => inviteUser(vals.name, vals.email, vals.role, vals.password),
     onSuccess: (created) => {
       qc.invalidateQueries({ queryKey: ['settings-users'] });
       setDrawerOpen(false);
       reset();
-      pushToast({ title: 'User invited', message: `${created.name} added as ${ROLE_LABELS[created.role]}.`, variant: 'success' });
+      pushToast({ title: 'User added', message: `${created.name} added as ${ROLE_LABELS[created.role]}.`, variant: 'success' });
     },
     onError: (err) => {
-      pushToast({ title: 'Invite failed', message: err instanceof Error ? err.message : 'Unable to invite user', variant: 'error' });
+      pushToast({ title: 'Add user failed', message: err instanceof Error ? err.message : 'Unable to add user', variant: 'error' });
     },
   });
 
@@ -130,7 +131,7 @@ export function UsersRolesPage() {
               className="inline-flex items-center gap-1.5 h-9 px-3.5 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px]"
             >
               <UserPlus className="w-4 h-4" />
-              <span>Invite User</span>
+              <span>Add User</span>
             </button>
           ) : undefined
         }
@@ -164,8 +165,8 @@ export function UsersRolesPage() {
       <Drawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        title="Invite Team Member"
-        subtitle="Grant role-based access to Accounting Manager"
+        title="Add User"
+        subtitle="Create an account and grant role-based access to Accounting Manager"
       >
         <form onSubmit={handleSubmit((vals) => inviteMutation.mutate(vals))} className="space-y-4">
           <div>
@@ -213,6 +214,21 @@ export function UsersRolesPage() {
             </select>
           </div>
 
+          <div>
+            <label htmlFor="inv-password" className="block text-xs font-medium text-[#0F172A] mb-1">
+              Password <span className="text-[#B91C1C]">*</span>
+            </label>
+            <input
+              id="inv-password"
+              type="password"
+              autoComplete="new-password"
+              {...register('password')}
+              placeholder="At least 8 characters"
+              className="w-full h-9 px-2.5 text-sm border border-[#E2E8F0] rounded-[6px]"
+            />
+            {errors.password && <p className="text-xs text-[#B91C1C] mt-1">{errors.password.message}</p>}
+          </div>
+
           <div className="flex justify-end gap-2 pt-3 border-t border-[#E2E8F0]">
             <button
               type="button"
@@ -226,7 +242,7 @@ export function UsersRolesPage() {
               disabled={inviteMutation.isPending}
               className="px-4 py-2 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px] disabled:opacity-60"
             >
-              {inviteMutation.isPending ? 'Sending...' : 'Send Invite'}
+              {inviteMutation.isPending ? 'Creating...' : 'Create User'}
             </button>
           </div>
         </form>

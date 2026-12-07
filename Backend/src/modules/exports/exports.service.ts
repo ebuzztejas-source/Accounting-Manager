@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { AppError } from '../../errors.js';
-import { query, withTx, type Queryable } from '../../db.js';
+import { query, withTx } from '../../db.js';
 import { getStorage } from '../../lib/storage.js';
 import { parseDate, requireUuid, round2 } from '../sales/common.js';
 import { getCompany, type CompanyView } from '../companies/companies.service.js';
@@ -35,7 +35,7 @@ const LIST_TYPES = new Set([
 const REPORT_TYPES = new Set([
   'profit-loss', 'balance-sheet', 'trial-balance', 'vat',
   'ageing-receivables', 'ageing-payables',
-  'payroll-register', 'payroll-statutory', 'audit-log',
+  'payroll-register', 'payroll-statutory',
 ]);
 export const EXPORT_TYPES = new Set([...LIST_TYPES, ...REPORT_TYPES]);
 
@@ -58,34 +58,6 @@ function companyProfile(company: CompanyView): CompanyProfile {
     letterheadKey: company.letterheadKey,
     baseCurrency: company.baseCurrency,
   };
-}
-
-// ---------------- Audit ----------------
-
-export async function auditExport(
-  companyId: string,
-  metadata: RequestMetadata & { actorUserId: string },
-  entityType: string,
-  entityId: string | null,
-  params: Record<string, unknown>,
-  executor?: Queryable,
-): Promise<void> {
-  await query(
-    `INSERT INTO audit_logs (company_id, user_id, action, entity_type, entity_id,
-                             new_values, ip, user_agent, request_id)
-     VALUES ($1,$2,'export',$3,$4,$5,$6,$7,$8)`,
-    [
-      companyId,
-      metadata.actorUserId,
-      entityType,
-      entityId,
-      JSON.stringify(params),
-      metadata.ip ?? null,
-      metadata.userAgent ?? null,
-      metadata.requestId || null,
-    ],
-    executor,
-  );
 }
 
 // ---------------- Table builders ----------------
@@ -597,27 +569,6 @@ async function buildReportTable(
         },
       };
     }
-    case 'audit-log': {
-      const rows = await query<Record<string, unknown>>(
-        `SELECT created_at::text AS "createdAt", action, entity_type AS "entityType",
-                entity_id::text AS "entityId", ip::text AS ip, user_agent AS "userAgent",
-                request_id AS "requestId"
-           FROM audit_logs
-          WHERE company_id = $1
-          ORDER BY created_at DESC
-          LIMIT 10000`,
-        [companyId],
-      );
-      return {
-        sheetName: 'Audit Log', title: 'Audit Log',
-        columns: [
-          textCol('createdAt', 'When'), textCol('action', 'Action'), textCol('entityType', 'Entity'),
-          textCol('entityId', 'Entity id'), textCol('ip', 'IP'), textCol('userAgent', 'User agent'),
-          textCol('requestId', 'Request id'),
-        ],
-        rows: rows.rows,
-      };
-    }
     default:
       throw new AppError('VALIDATION_ERROR', `Unknown export type "${type}".`, {
         layer: 'route/validation',
@@ -736,7 +687,6 @@ export async function requestExport(
       );
       return inserted.rows[0]!.id;
     });
-    await auditExport(companyId, metadata, 'export', null, { type: body.type, format: body.format, jobId: job });
     return { jobId: job, status: 202 };
   }
 
@@ -754,7 +704,6 @@ export async function requestExport(
       );
       return inserted.rows[0]!.id;
     });
-    await auditExport(companyId, metadata, 'export', null, { type: body.type, format: body.format, jobId: job });
     return { jobId: job, status: 202 };
   }
   const base = exportFileName(
@@ -768,7 +717,6 @@ export async function requestExport(
   const key = `exports/${companyId}/${randomUUID()}.xlsx`;
   await getStorage().put(key, buffer, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   const downloadUrl = await getStorage().presignGet(key, DOWNLOAD_TTL);
-  await auditExport(companyId, metadata, 'export', null, { type: body.type, format: body.format, fileName: base, rows: table.rows.length });
   return { downloadUrl, fileName: base, status: 200 };
 }
 

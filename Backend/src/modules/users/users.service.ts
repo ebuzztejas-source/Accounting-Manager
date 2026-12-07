@@ -75,7 +75,7 @@ export async function listCompanyUsers(
 
 export async function inviteCompanyUser(
   companyId: string,
-  input: { email: string; fullName: string; role: CompanyRole },
+  input: { email: string; fullName: string; role: CompanyRole; password?: string | undefined },
   metadata: RequestMetadata & { actorUserId: string },
 ): Promise<CompanyUserView & { temporaryPassword: string | null }> {
   const email = input.email.trim().toLowerCase();
@@ -94,7 +94,13 @@ export async function inviteCompanyUser(
     });
   }
 
-  const temporaryPassword = randomBytes(18).toString('base64url');
+  const suppliedPassword = input.password?.trim();
+  if (suppliedPassword !== undefined && suppliedPassword.length < 8) {
+    throw new AppError('VALIDATION_ERROR', 'Password must be at least 8 characters.', {
+      layer: 'route/validation',
+    });
+  }
+  const temporaryPassword = suppliedPassword || randomBytes(18).toString('base64url');
   const passwordHash = await hashPassword(temporaryPassword);
   const result = await withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
@@ -136,7 +142,7 @@ export async function inviteCompanyUser(
             layer: 'repository/SQL',
           });
         }
-        issuedPassword = temporaryPassword;
+        issuedPassword = suppliedPassword ? null : temporaryPassword;
       }
 
       const membership = await query<Pick<CompanyUserView, 'role' | 'isActive' | 'createdAt'>>(

@@ -6,6 +6,7 @@ import {
   completeController,
   createReconciliationController,
   getReconciliationController,
+  listReconciliationsController,
   matchController,
   reportController,
   suggestionsController,
@@ -20,6 +21,13 @@ export function createReconciliationRouter(executor?: Queryable): express.Router
     requireCompany(executor),
     requirePermission('reconcile_bank'),
     createReconciliationController,
+  );
+  router.get(
+    '/bank/reconciliations',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('view_data'),
+    listReconciliationsController,
   );
   router.get(
     '/bank/reconciliations/:id',

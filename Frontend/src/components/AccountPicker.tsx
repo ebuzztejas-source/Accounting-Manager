@@ -9,6 +9,8 @@ interface AccountPickerProps {
   value: string;
   onChange: (account: Account | null) => void;
   filterTypes?: AccountType[];
+  /** When set, only accounts whose subType is in this list are shown. */
+  filterSubtypes?: string[];
   error?: string;
   disabled?: boolean;
   required?: boolean;
@@ -20,6 +22,7 @@ export function AccountPicker({
   value,
   onChange,
   filterTypes,
+  filterSubtypes,
   error,
   disabled,
   required,
@@ -31,7 +34,9 @@ export function AccountPicker({
     enabled: !!companyId,
   });
 
-  const filtered = filterTypes ? accounts.filter((a) => filterTypes.includes(a.type) && a.active) : accounts.filter((a) => a.active);
+  const filtered = (filterTypes ? accounts.filter((a) => filterTypes.includes(a.type)) : accounts)
+    .filter((a) => a.active)
+    .filter((a) => !filterSubtypes || filterSubtypes.includes(a.subType));
 
   return (
     <div>

@@ -1,4 +1,5 @@
 import { apiRequest } from './client';
+import { uploadPendingReceipt } from './attachments';
 import { assertPermission, mockDelay, paginateKeyset, throwNotFound } from './mock/helpers';
 import { appendAuditLog, mockDb, nextDocNumber } from './mock/store';
 import type { AttachmentItem, CashVoucher, Expense, PaginationMeta, VoucherStatus } from './types';
@@ -202,6 +203,9 @@ export async function saveExpense(companyId: string, payload: Partial<Expense> &
       return { data: created };
     },
   });
+  if (res.data?.id) {
+    await uploadPendingReceipt('expense', res.data.id, payload.receiptAttachment);
+  }
   return res.data;
 }
 
@@ -332,13 +336,21 @@ export async function saveCashVoucher(
       return { data: created };
     },
   });
+  if (res.data?.id) {
+    await uploadPendingReceipt('cash_voucher', res.data.id, payload.receiptAttachment);
+  }
   return res.data;
 }
 
-export async function transitionVoucherStatus(id: string, nextStatus: VoucherStatus): Promise<CashVoucher> {
+export async function transitionVoucherStatus(
+  id: string,
+  nextStatus: VoucherStatus,
+  payDetails?: { expenseAccountId: string; paidFromAccountId: string }
+): Promise<CashVoucher> {
   const res = await apiRequest<CashVoucher>({
     method: 'POST',
     url: `/api/v1/cash-vouchers/${id}/${nextStatus === 'approved' ? 'approve' : nextStatus === 'paid' ? 'pay' : nextStatus}`,
+    body: nextStatus === 'paid' ? payDetails : undefined,
     mapResponse: (data) => voucherViewToVoucher(data as BackendVoucherView),
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();

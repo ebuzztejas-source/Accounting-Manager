@@ -4,10 +4,7 @@ import { asyncHandler } from '../../lib/asyncHandler.js';
 import {
   assertBackupReportToken,
   backupReport,
-  getEntityHistory,
-  listAuditLogs,
   listBackups,
-  parseAuditQuery,
   runBackup,
 } from './audit.service.js';
 import { parseLimit } from '../../pagination.js';
@@ -19,24 +16,6 @@ function companyId(req: Request): string {
   }
   return id;
 }
-
-export const listAuditLogsController = asyncHandler(async (req, res) => {
-  const { filters, limit, cursor } = parseAuditQuery(req.query as Record<string, unknown>);
-  const result = await listAuditLogs(companyId(req), filters, limit, cursor);
-  res.json({
-    data: result.entries,
-    meta: { nextCursor: result.nextCursor },
-  });
-});
-
-export const entityHistoryController = asyncHandler(async (req, res) => {
-  const history = await getEntityHistory(
-    companyId(req),
-    String(req.params.entityType ?? ''),
-    String(req.params.entityId ?? ''),
-  );
-  res.json({ data: history, meta: {} });
-});
 
 export const listBackupsController = asyncHandler(async (req, res) => {
   const limit = parseLimit(req.query.limit);

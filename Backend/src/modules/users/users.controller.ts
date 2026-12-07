@@ -55,12 +55,19 @@ export const createUserController = asyncHandler(async (req, res) => {
       layer: 'route/validation',
     });
   }
+  const password = body.password;
+  if (password !== undefined && typeof password !== 'string') {
+    throw new AppError('VALIDATION_ERROR', 'password must be a string.', {
+      layer: 'route/validation',
+    });
+  }
   const created = await inviteCompanyUser(
     companyId,
     {
       email: requiredString(body, 'email'),
       fullName: requiredString(body, 'fullName'),
       role,
+      password,
     },
     metadata(req, userId),
   );

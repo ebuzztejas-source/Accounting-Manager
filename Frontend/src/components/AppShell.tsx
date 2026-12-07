@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity,
   BarChart3,
   BookOpen,
   Building,
@@ -98,7 +97,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Accounts', to: '/banking/accounts' },
       { label: 'Transfers', to: '/banking/transfers' },
       { label: 'Import statement', to: '/banking/import' },
-      { label: 'Reconciliation', to: '/banking/reconcile/rec-1' },
+      { label: 'Reconciliation', to: '/banking/accounts' },
     ],
   },
   {
@@ -125,7 +124,6 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Numbering & docs', to: '/settings/numbering' },
     ],
   },
-  { id: 'audit', label: 'Activity log', icon: Activity, to: '/audit' },
   { id: 'backups', label: 'Backups', icon: Database, to: '/backups' },
 ];
 

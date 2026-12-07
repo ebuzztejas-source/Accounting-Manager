@@ -16,11 +16,11 @@ export async function listUsers(): Promise<UserProfile[]> {
   return res.data;
 }
 
-export async function inviteUser(name: string, email: string, role: UserRole): Promise<UserProfile> {
+export async function inviteUser(name: string, email: string, role: UserRole, password: string): Promise<UserProfile> {
   const res = await apiRequest<UserProfile>({
     method: 'POST',
     url: '/api/v1/users',
-    body: { name, email, role },
+    body: { fullName: name, email, role, password },
     mockHandler: async ({ role: actorRole, requestId }) => {
       await mockDelay();
       assertPermission(actorRole, 'manage_users', requestId);
@@ -40,10 +40,11 @@ export async function inviteUser(name: string, email: string, role: UserRole): P
 }
 
 export async function updateUser(id: string, patch: Partial<Pick<UserProfile, 'role' | 'active'>>): Promise<UserProfile> {
+  const { active, ...rest } = patch;
   const res = await apiRequest<UserProfile>({
     method: 'PATCH',
     url: `/api/v1/users/${id}`,
-    body: patch,
+    body: { ...rest, ...(active !== undefined ? { isActive: active } : {}) },
     mockHandler: async ({ role: actorRole, requestId }) => {
       await mockDelay();
       assertPermission(actorRole, 'manage_users', requestId);

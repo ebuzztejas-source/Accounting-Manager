@@ -2,10 +2,9 @@ import { apiRequest, isModuleMocked } from './client';
 import { mockDelay } from './mock/helpers';
 import { mockDb } from './mock/store';
 import { addMoney, mulMoney, subMoney, sumMoney } from '../lib/money';
-import { listAuditLogs } from './audit';
-import type { AuditLogEntry, BankAccount, DashboardSummary, Invoice } from './types';
+import type { BankAccount, DashboardSummary, Invoice } from './types';
 
-export type DashboardWidget = 'pl' | 'balances' | 'cash' | 'overview' | 'activity';
+export type DashboardWidget = 'pl' | 'balances' | 'cash' | 'overview';
 
 export interface DashboardWidgetData {
   pl?: {
@@ -28,9 +27,6 @@ export interface DashboardWidgetData {
     monthlySeries: Array<{ month: string; sales: number; expenses: number }>;
     topProjects: Array<{ id: string; name: string; income: string; expenses: string; profit: string }>;
     overdueInvoices: Invoice[];
-  };
-  activity?: {
-    recentActivity: AuditLogEntry[];
   };
 }
 
@@ -151,11 +147,6 @@ async function fetchOverviewWidget(): Promise<NonNullable<DashboardWidgetData['o
   return { monthlySeries, topProjects, overdueInvoices };
 }
 
-async function fetchActivityWidget(): Promise<NonNullable<DashboardWidgetData['activity']>> {
-  const entries = await listAuditLogs({ companyId: '', limit: 5, maxPages: 1 });
-  return { recentActivity: entries.slice(0, 5) };
-}
-
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -171,7 +162,6 @@ export async function getDashboardWidget(
     balances: 'reports',
     cash: 'reports',
     overview: 'dashboard',
-    activity: 'audit',
   };
   if (isModuleMocked(moduleFor[widget])) {
     const s = buildMockSummary(companyId);
@@ -184,8 +174,6 @@ export async function getDashboardWidget(
         return { cash: { cashBalance: s.cashBalance, cashByAccount: s.cashByAccount } };
       case 'overview':
         return { overview: { monthlySeries: s.monthlySeries, topProjects: s.topProjects, overdueInvoices: s.overdueInvoices } };
-      case 'activity':
-        return { activity: { recentActivity: s.recentActivity } };
     }
   }
   switch (widget) {
@@ -197,8 +185,6 @@ export async function getDashboardWidget(
       return { cash: await fetchCashWidget() };
     case 'overview':
       return { overview: await fetchOverviewWidget() };
-    case 'activity':
-      return { activity: await fetchActivityWidget() };
   }
 }
 
@@ -221,7 +207,6 @@ function buildMockSummary(companyId: string): DashboardSummary {
   const expenses = mockDb.expenses.filter((e) => e.companyId === companyId && e.status !== 'void');
   const projects = mockDb.projects.filter((p) => p.companyId === companyId);
   const bankAccounts = mockDb.bankAccounts.filter((b) => b.companyId === companyId);
-  const auditLogs = mockDb.auditLogs.filter((a) => a.companyId === companyId).slice(0, 8);
 
   const salesThisMonth = sumMoney(
         invoices.filter((i) => i.issueDate.startsWith('2026-11') || i.issueDate.startsWith('2026-12')).map((i) => i.total)
@@ -286,7 +271,6 @@ function buildMockSummary(companyId: string): DashboardSummary {
     monthlySeries,
     topProjects,
     overdueInvoices,
-    recentActivity: auditLogs,
     cashByAccount: bankAccounts,
   };
 }

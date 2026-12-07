@@ -40,7 +40,7 @@ export const E2E_USERS = {
 } as const;
 
 const TABLES = [
-  'accounts', 'attachment_uploads', 'attachments', 'audit_logs', 'backup_runs',
+  'accounts', 'attachment_uploads', 'attachments', 'backup_runs',
   'bank_accounts', 'bank_reconciliation_items', 'bank_reconciliations',
   'bank_statement_lines', 'bank_statements', 'bank_transfers',
   'bill_items', 'bills', 'cash_vouchers', 'companies', 'company_users',

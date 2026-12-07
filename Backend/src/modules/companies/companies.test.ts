@@ -297,13 +297,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('companies feature', () => {
       jsonRequest({ lockDate: '2026-01-31', reason: 'correcting period' }, headers),
     );
     expect(backward.status).toBe(200);
-    const audit = await query<{ action: string; newValues: { reason?: string } }>(
-      `SELECT action, new_values AS "newValues" FROM audit_logs
-        WHERE company_id = $1 AND action = 'lock_date_change'
-        ORDER BY id DESC LIMIT 1`,
-      [company.companyId],
-    );
-    expect(audit.rows[0]?.newValues?.reason).toBe('correcting period');
   });
 
   it('forbids non-owners from changing the lock date and settings', async () => {
