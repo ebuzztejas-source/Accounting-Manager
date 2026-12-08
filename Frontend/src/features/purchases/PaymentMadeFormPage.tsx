@@ -69,6 +69,14 @@ export function PaymentMadeFormPage() {
     [billData, supplierId]
   );
 
+  const draftBillCount = useMemo(
+    () =>
+      (billData?.items ?? []).filter(
+        (b) => b.supplierId === supplierId && b.status === 'draft'
+      ).length,
+    [billData, supplierId]
+  );
+
   useEffect(() => {
     if (openBills.length > 0 && !supplierName) {
       setSupplierName(openBills[0].supplierName);
@@ -270,7 +278,16 @@ export function PaymentMadeFormPage() {
         {!supplierId ? (
           <div className="p-6 text-sm text-[#64748B]">Select a supplier above to load unpaid bills.</div>
         ) : openBills.length === 0 ? (
-          <div className="p-6 text-sm text-[#64748B]">No open unpaid bills for this supplier.</div>
+          <div className="p-6 text-sm text-[#64748B]">
+            <p>No open unpaid bills for this supplier.</p>
+            {draftBillCount > 0 && (
+              <p className="mt-1 text-[#B45309]">
+                {draftBillCount} draft bill{draftBillCount === 1 ? '' : 's'} exist
+                {draftBillCount === 1 ? 's' : ''} — open the bill and click
+                Post Bill before it can be paid.
+              </p>
+            )}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-sm">

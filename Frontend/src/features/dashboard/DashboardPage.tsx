@@ -68,11 +68,13 @@ export function DashboardPage() {
   const balancesQuery = useWidget(companyId, 'balances');
   const cashQuery = useWidget(companyId, 'cash');
   const overviewQuery = useWidget(companyId, 'overview');
+  const positionQuery = useWidget(companyId, 'position');
 
   const pl = plQuery.data?.pl;
   const balances = balancesQuery.data?.balances;
   const cash = cashQuery.data?.cash;
   const overview = overviewQuery.data?.overview;
+  const position = positionQuery.data?.position;
 
   return (
     <div>
@@ -94,7 +96,7 @@ export function DashboardPage() {
       />
 
       {/* KPI row — each group loads independently */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
         {plQuery.isLoading ? (
           <>
             <Skeleton className="h-28 w-full" />
@@ -138,6 +140,24 @@ export function DashboardPage() {
           <WidgetError query={cashQuery} label="Cash balance" />
         ) : cash ? (
           <KpiCard label="Cash balance" value={cash.cashBalance} />
+        ) : null}
+
+        {positionQuery.isLoading ? (
+          <>
+            <Skeleton className="h-28 w-full" />
+            <Skeleton className="h-28 w-full" />
+            <Skeleton className="h-28 w-full" />
+          </>
+        ) : positionQuery.error ? (
+          <div className="sm:col-span-2 lg:col-span-3">
+            <WidgetError query={positionQuery} label="Financial position" />
+          </div>
+        ) : position ? (
+          <>
+            <KpiCard label="Total assets" value={position.totalAssets} />
+            <KpiCard label="Total liabilities" value={position.totalLiabilities} invertTrendColor />
+            <KpiCard label="Total equity" value={position.totalEquity} />
+          </>
         ) : null}
       </div>
 

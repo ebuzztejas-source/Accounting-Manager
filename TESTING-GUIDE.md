@@ -1,6 +1,9 @@
-# Accounting Manager — Manual Test Guide
+# Accounting Manager — Simple Testing Guide
 
-Everything runs locally against the **real Supabase DB** (dev = test, same database).
+A step-by-step lifecycle. **Each step needs the one before it** — follow the order.
+Test everything logged in as **owner@e2e.test** / `E2eTest#2024`.
+
+---
 
 ## Start the apps
 
@@ -12,141 +15,252 @@ cd Backend; npm run dev
 cd Frontend; npm run dev
 ```
 
-Open http://localhost:3000 — you should see the **Accounting Manager** login page.
+Open http://localhost:3000 and log in.
 
-## Login accounts (password for all: `E2eTest#2024`)
+---
 
-| Email | Role | Can do |
-|---|---|---|
-| owner@e2e.test | owner | Everything |
-| accountant@e2e.test | accountant | All documents, reports, settings (not payroll approve / user admin) |
-| dataentry@e2e.test | data_entry | Create documents only — cannot approve/payroll |
-| hr@e2e.test | hr_payroll | Employees, advances, payroll — no ledger |
-| viewer@e2e.test | viewer | Read-only dashboards/lists |
+# THE MONEY LIFECYCLE (follow in order)
 
-Company: **E2E Test Co** (auto-selected after login).
+Think of it like real business: **you quote a client → you invoice them → they pay you →
+you pay your suppliers → the bank statement arrives → you match it all → reports prove it.**
 
-## How to verify each layer while testing
+---
 
-- **Frontend**: page renders, buttons enable/disable correctly, toasts appear.
-- **Backend**: browser DevTools → Network — every call hits `localhost:4000/api/v1/...` with `Authorization` + `X-Company-Id` + `X-Request-Id` headers. Response envelope is `{ data: ... }`.
-- **Database**: Supabase dashboard → Table Editor, or query directly (see "Spot-check SQL" below).
-- **Logs**: `Backend/logs/app.log` — search by the `X-Request-Id` from the failed call. `LOG_LEVEL=info` must be set or request logs are silenced.
-- **Debug page**: `/debug` in the app shows `window.__TAS_LOGS__` — every API call with status, duration, requestId, and `X-Cache` state.
+## STEP 1 — Create a Client (who owes you money)
 
-## Feature checklist
+**Where:** Contacts (sidebar) → New Contact → type **Client**
 
-Test as **owner** unless noted. Each row: do this → expect this.
+- Fill name, TIN, phone → Save
+- **You now have:** a client you can invoice
 
-### 1. Dashboard `/`
-- Widgets load independently (PL, AR/AP, cash, chart, recent activity).
-- Kill backend → one widget shows its own error + Retry; others still render.
+## STEP 2 — Create a Project (the work you're billing for)
 
-### 2. Contacts & Projects `/contacts`, `/projects`
-- Create a **client** contact and a **supplier** contact; create a project linked to the client.
-- Verify: rows appear in DB tables `contacts`, `projects`.
+**Where:** Projects → New Project
 
-### 3. Sales — quotation → invoice → payment `/sales/*`
-- New quotation → pick client + project → add line (qty 2 × 100,000) → **Post Quotation** → confirm.
-- On the quotation page click **Convert to Invoice** → lands on invoice editor.
-- **Post Invoice** → confirm → status becomes *posted*, number `INV-...`.
-- `/sales/payments/new` → pick client → **Pay full** on the invoice row → Post Payment.
-- Invoice balance → 0. Repeat for a partial payment to see *partially_paid*.
-- Invoice page → **Download PDF** → PDF opens/downloads (real `/pdf` endpoint).
-- Paid invoice → **Void** is blocked.
+- Pick the **client** from Step 1 → name it (e.g. "Mwanza Build") → Save
+- **You now have:** a project that invoices/bills can attach to
 
-### 4. Purchases — bill → payment `/purchases/*`
-- New bill → pick supplier + project → line item → attach a receipt image → **Post Bill**.
-- Create a second bill with the same supplier bill number → **rejected** (duplicate).
-- `/purchases/payments/new` → pick supplier → **Pay full** → Post Payment.
-- `/receipts` → the uploaded receipt is listed and searchable by bill number.
+## STEP 3 — Create a Supplier (who you owe money)
 
-### 5. Expenses & cash vouchers `/expenses`, `/cash-vouchers`
-- New expense → category + amount → save draft → **Post**.
-- Cash voucher → draft → approve (as **accountant**) → pay → appears in expenses.
-- As **dataentry**: approve button hidden / API returns 403.
+**Where:** Contacts → New Contact → type **Supplier**
 
-### 6. Banking `/banking/*`
-- `/banking/accounts` → bank accounts list (each maps to a GL account).
-- `/banking/transfers` → **New Transfer** → from/to accounts + amount → post. Verify both GL balances move.
-- `/banking/import` → upload CSV → preview shows row mapping + bad rows → fix mapping → import. Re-import same file → 0 new rows, duplicates skipped.
-- Reconcile: from account page/history open a reconciliation → suggestions auto-apply → match/unmatch → adjustments → **Complete** only enables when difference = `0.00`. Try completing at non-zero → blocked. Navigating away mid-reconcile warns.
+- Fill name, TIN → Save
+- **You now have:** a supplier you can receive bills from
 
-### 7. Accounting `/accounting/*`
-- `/accounting/journal/new` → 2+ lines; **Post** disabled while debits ≠ credits or <2 lines. Post a balanced entry.
-- Reverse the entry from its detail page (reason required).
-- `/accounting/ledger` → pick account → running balance comes from API (never recomputed in browser); scroll = keyset pagination.
-- `/accounting/chart-of-accounts` → account tree.
+> Tip: create contacts/projects before documents — every document asks for them.
 
-### 8. Payroll `/payroll/*` (as owner + hr@e2e.test)
-- `/payroll/employees` → add employee with salary → verify in DB `employees`.
-- `/payroll/advances` → create salary advance.
-- `/payroll/runs` → generate run for current month → draft rows editable (overtime/deductions PATCH one row only) → **Recalculate** → **Approve** (owner only — hr sees it hidden) → **Mark Paid** (pick bank account).
-- Payslip preview on a run row = API data. PAYE/NSSF/SDL/WCF shown are server-computed — never trust a hand calc; compare to `statutory_rates` table.
-- `/payroll/statutory` → rates table viewer.
+---
 
-### 9. Reports `/reports`
-- Profit & Loss, Balance Sheet, Trial Balance, VAT, Ageing, Balances Owed, Cash Position.
-- Filters live in the URL (`?from=…&to=…`) — copy the URL into a new tab, same report opens.
-- Trial Balance / Balance Sheet show **Balanced** badge driven by API `isBalanced`.
+## MONEY IN — Sales side
 
-### 10. Exports `/exports`
-- Request Excel/PDF → small file downloads directly; large → "Preparing your file" toast → job polls → auto-download.
-- Failed job shows error + Retry. `/debug` shows `X-Cache: HIT` on repeat report loads.
+## STEP 4 — Quotation (optional, but good practice)
 
-### 11. Backups `/backups`
-- Status from `GET /backups`; **Run backup now** → status `running` → `ok`. Stale (>26 h since last success) shows a red warning.
+**Where:** Sales → Quotations → New Quotation
 
-### 12. Settings `/settings/*`
-- `/settings/company` — edit company profile/TIN.
-- `/settings/users` — invite/deactivate users, assign roles (owner only).
-- `/settings/tax-rates`, `/settings/numbering` — VAT rate, document numbering.
+- Client + project from Steps 1–2, add line items (e.g. qty 2 × 100,000)
+- **Post Quotation** → status becomes `posted`
+- **Rule:** only a *posted* quotation can become an invoice
 
-### 13. Permissions spot-check
-- Login as each role → sidebar hides forbidden items; typing a forbidden URL directly shows access-denied or redirects.
-- Key rules: `hr_payroll` sees payroll but not ledger; `accountant` reads payroll but cannot approve; `viewer` read-only; `data_entry` cannot approve/pay.
+## STEP 5 — Invoice (the bill YOU send to the client)
 
-## Cloudflare (R2 storage) check
+**Where:** Sales → Invoices → New Invoice
 
-Attachments (bill receipts, invoice PDFs inputs) and backups upload via the `STORAGE_*` env vars (R2/S3-compatible).
+- Client + project, copy/add lines, issue date, due date
+- **Post Invoice** → status `posted`, appears in Receivables
+- **Rule:** an invoice must be `posted` before it can receive payment
 
-1. Upload a receipt on a bill → DevTools Network: `POST .../attachments` (or presigned PUT to `*.r2.cloudflarestorage.com` / your `STORAGE_ENDPOINT`) → 200/201.
-2. Open the receipt in `/receipts` → file loads (signed URL works).
-3. **Backups** → Run backup → check R2 bucket for the new backup object (Cloudflare dashboard → R2 → bucket).
-4. If uploads fail: check `STORAGE_DRIVER`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY/SECRET_KEY`, `STORAGE_ENDPOINT` in `Backend/.env`, and CORS on the bucket if the browser PUTs directly.
+## STEP 6 — Payment Received (client pays you) ⭐ your goal
 
-## Spot-check SQL (Supabase SQL editor)
+**Where:** Sales → Payments Received → New Payment
 
-```sql
--- did my invoice post?
-SELECT number, status, total, balance FROM invoices ORDER BY created_at DESC LIMIT 5;
+1. Pick the **client** → their **open (posted, unpaid) invoices** load automatically
+2. Pick **Paid Into Account** → choose a bank account (e.g. Main Bank Account)
+3. Enter **Amount Received**
+4. Allocate to the invoice (or click **Pay full**)
+5. **Post Payment** → invoice status → `paid` / `partially_paid`
 
--- journal balanced?
-SELECT journal_entry_id, SUM(debit) d, SUM(credit) c
-FROM journal_lines GROUP BY 1 ORDER BY 1 DESC LIMIT 5;
+**What happened behind the scenes:**
+- Money lands in the bank account's ledger (Dr Bank / Cr Accounts Receivable)
+- The invoice is marked paid
+- **This is the transaction that will show up in bank reconciliation later**
 
--- payment allocations
-SELECT p.number, p.amount, pa.amount AS allocated, b.number AS bill
-FROM payments p JOIN payment_allocations pa ON pa.payment_id = p.id
-JOIN bills b ON b.id = pa.bill_id ORDER BY p.created_at DESC LIMIT 5;
+> ⚠️ Same rule as bills: **draft invoices can't be paid.** Post first.
 
--- payroll run status
-SELECT year, month, status FROM payroll_runs ORDER BY created_at DESC LIMIT 3;
+---
+
+## MONEY OUT — Purchases side
+
+## STEP 7 — Supplier Bill (the bill supplier sends YOU)
+
+**Where:** Purchases → Bills → New Bill
+
+- Supplier (Step 3) + project, add lines, **upload the EFD receipt** (required)
+- Two buttons: **Save Draft** (safe, not payable) or **Post Bill** (goes live)
+- **Post Bill** → status `posted`, appears in Payables
+
+> ⚠️ You hit this before: a *draft* bill shows "No open unpaid bills" on the payment page.
+> **Always Post the bill before paying it.**
+
+## STEP 8 — Payment Made (you pay the supplier)
+
+**Where:** Purchases → Payments Made → New Payment
+
+1. Pick the **supplier** → their open bills load
+2. **Paid From Account** → bank/cash account
+3. Amount + allocate to bill(s) → **Post Payment**
+4. Bill status → `paid` / `partially_paid`
+
+---
+
+## STEP 9 — Expense / Cash Voucher (small spending, no bill)
+
+**Where:** Expenses → New Expense (or Cash Vouchers)
+
+- Pick payee, expense account (e.g. 6100 Rent), project, amount
+- **Paid From** → bank or cash account
+- Draft → **Approve** → **Pay** to post it to the ledger
+
+---
+
+## STEP 10 — Cash Withdrawal Register (site cash from the bank)
+
+**Where:** Cash Register (sidebar)
+
+For days when you withdraw cash from the bank and hand it out to sites:
+
+1. **Register tab** — set the date, then fill rows: approval date, site name,
+   approved by, time, details, amount. Tick the rows actually paid out.
+   Add **cash received** lines (e.g. petty cash handed back) — they reduce
+   the **NET TO WITHDRAW FROM BANK** figure at the bottom.
+2. **Save day** — stores the whole day on the server (also auto-saved in the
+   browser as a draft while you type).
+3. **Daily Cash Flow tab** — enter the **opening cash balance**, check the
+   cash-in/cash-out math, and see the **closing cash balance**. Cash out is
+   grouped by site automatically; you can count only ticked rows.
+4. **Post withdrawal** (Cash Flow tab) — pick the bank account and press
+   **Post withdrawal**: creates a real bank transfer Bank → Cash on Hand
+   for the net amount, so it shows up in the ledger and reconciliation.
+5. **Saved Days tab** — every saved day with entries / withdrawn / cash in /
+   out / closing. Filter by date range, **Open** a day to edit it, **Delete**
+   it, or export a period **CSV report**.
+6. **Excel (CSV)** buttons export the register and cash flow for printing
+   or sharing.
+
+> The register is an operational cash log — it does NOT create expenses or
+> bills by itself. Record site spending through Expenses (Step 9) as usual;
+> the register tracks the physical cash hand-outs.
+
+---
+
+## STEP 11 — Bank Accounts & Transfers
+
+**Where:** Banking → Accounts
+
+- **New Account** button adds bank/cash accounts (e.g. Petty Cash, second bank)
+- **Transfers** moves money between them — creates real ledger entries both sides
+- Every account here = one row in `bank_accounts`, linked to a ledger account
+
+---
+
+## STEP 12 — Import Bank Statement ⭐
+
+**Where:** Banking → Import Statement
+
+1. Pick the **bank account** the statement belongs to
+2. Upload the bank's **CSV** (or "Load sample CRDB CSV" to test)
+3. Preview → confirm import → statement lines are stored
+
+- The statement's **end date** becomes the reconciliation "as of" date
+- **Rule:** statement lines only match ledger entries **on/before that date**
+
+---
+
+## STEP 13 — Bank Reconciliation ⭐ the finale
+
+**Where:** Banking → Accounts → **Reconcile** (or Import statement on the card)
+
+The screen has two columns:
+
+- **Left — Bank Statement Lines:** what the bank says happened
+- **Right — Ledger Transactions:** what YOUR books say happened
+
+### To reconcile:
+
+1. **Match** — click one line on each side → **Match Selected**
+   (or accept the green "NN% suggested" matches)
+2. **Difference** card must reach **TSh 0.00**:
+   - Unmatched statement line? → find its ledger twin and match
+   - Bank charge never booked? → **Add Adjustment** (posts a real journal entry)
+3. **Complete Reconciliation** unlocks only at 0.00 difference
+4. Done → session locked, account shows "Last reconciled" date
+
+> ⚠️ **The right column only shows ledger entries dated on/before the
+> statement end date.** If it's empty: either the account has no activity,
+> or your transactions are dated *after* the statement period. Import a
+> statement covering your transaction dates.
+
+---
+
+## STEP 14 — Company Documents vault (title deeds, valuations, etc.)
+
+**Where:** Documents (sidebar, next to Receipts)
+
+1. Pick a **category** — Title Deed, Valuation Report, Tax Certificate,
+   Contract / Agreement, Business License, Insurance, Other
+2. Choose the **file** (PDF or image scan, max 10 MB) → **Upload**
+3. The vault lists everything: search by name, filter by category,
+   **Download** or **Delete** any document
+
+> This is separate from **Receipts** — Receipts holds scanned invoices/
+> bills/expenses attached to transactions. Documents holds company-level
+> records that aren't tied to any transaction.
+
+---
+
+## STEP 15 — Check the reports & dashboard
+
+**Where:** Dashboard (home) and Reports
+
+- **Dashboard KPI cards** now include **Total assets**, **Total liabilities**,
+  and **Total equity** — a one-glance version of the Balance Sheet
+- **Reports → Balance Sheet** — the full statement (same numbers, with
+  every account listed)
+- **Profit & Loss** — did you make money?
+- **Trial Balance** — debits = credits (sanity check)
+- **Ageing reports** — who owes you / who you owe
+
+Every document you posted in Steps 4–9 flows into these automatically.
+
+---
+
+# Quick reference — what depends on what
 
 ```
-
-## Fresh start (wipe everything)
-
-```powershell
-cd Backend
-$env:NODE_ENV="test"; npx tsx scripts/e2e-reset.ts --confirm-reset
+Client ──→ Quotation ──→ Invoice ──→ Payment Received ──→ Bank Account
+Supplier ──→ Bill ──→ Payment Made ──→ Bank Account
+                          │
+Project ──────────────────┤ (attach to any document)
+Bank Account ──→ Statement Import ──→ Reconciliation
+                                          │
+                                    All reports
 ```
 
-This truncates all business tables and re-seeds the 5 users + company + statutory rates. **It wipes real data — same DB is used for dev and test.**
+| To do this | You first need |
+|---|---|
+| Invoice / Quotation | Client + Project |
+| Bill / Payment Made | Supplier (+ posted bill to pay) |
+| Payment Received | Client + posted invoice |
+| Expense payment | Bank/cash account |
+| Reconciliation | Bank account + imported statement + ledger entries in period |
+| Store a title deed / valuation | Documents page → pick category → upload |
+| Withdraw cash for sites | Cash Register → fill day → Post withdrawal (needs a bank account + Cash on Hand ledger account) |
 
-## When something breaks
+---
 
-1. DevTools → Network → find the red request → copy its `X-Request-Id` response header.
-2. `Backend/logs/app.log` → search that requestId → see which layer failed (route / service / SQL).
-3. `/debug` page in the app → last API calls with error codes.
-4. Common causes: backend not running (port 4000), expired session (sign out/in), company header missing after company switch, read-only transaction (needs backend restart).
+# If something fails
+
+- **DevTools → Network**: find the red call → note the `X-Request-Id`
+- **`Backend/logs/app.log`**: search that requestId for the real error
+- **`/debug` page** in the app: shows every API call + status
+- Common causes: draft not posted · duplicate bill number · limit > 100 ·
+  missing receipt on bill · statement period older than your transactions

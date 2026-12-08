@@ -1,15 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import logo from '../assets/logo.png';
 import {
   BarChart3,
   BookOpen,
-  Building,
   ChevronDown,
   ChevronRight,
   Database,
   Download,
   FileSpreadsheet,
   FolderKanban,
+  FolderOpen,
   HelpCircle,
   Landmark,
   LayoutDashboard,
@@ -77,6 +78,8 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   { id: 'receipts', label: 'Receipts', icon: Receipt, to: '/receipts' },
+  { id: 'documents', label: 'Documents', icon: FolderOpen, to: '/documents' },
+  { id: 'cashregister', label: 'Cash Register', icon: Wallet, to: '/cash-register' },
   { id: 'contacts', label: 'Contacts', icon: Users, to: '/contacts' },
   { id: 'projects', label: 'Projects', icon: FolderKanban, to: '/projects' },
   {
@@ -187,9 +190,11 @@ export function AppShell() {
       <div className="h-14 px-3.5 flex items-center justify-between border-b border-white/10 shrink-0">
         {!collapsed && (
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-[6px] bg-[#0E9F8E] flex items-center justify-center shrink-0">
-              <Building className="w-4 h-4 text-white" />
-            </div>
+            <img
+              src={logo}
+              alt="Accounting Manager"
+              className="w-7 h-7 rounded-[6px] object-cover shrink-0"
+            />
             <span className="font-semibold text-sm tracking-tight truncate">Accounting Manager</span>
           </div>
         )}

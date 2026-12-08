@@ -2,9 +2,10 @@ import { apiRequest, isModuleMocked } from './client';
 import { mockDelay } from './mock/helpers';
 import { mockDb } from './mock/store';
 import { addMoney, mulMoney, subMoney, sumMoney } from '../lib/money';
+import { TODAY_ISO } from '../lib/dates';
 import type { BankAccount, DashboardSummary, Invoice } from './types';
 
-export type DashboardWidget = 'pl' | 'balances' | 'cash' | 'overview';
+export type DashboardWidget = 'pl' | 'balances' | 'cash' | 'overview' | 'position';
 
 export interface DashboardWidgetData {
   pl?: {
@@ -27,6 +28,12 @@ export interface DashboardWidgetData {
     monthlySeries: Array<{ month: string; sales: number; expenses: number }>;
     topProjects: Array<{ id: string; name: string; income: string; expenses: string; profit: string }>;
     overdueInvoices: Invoice[];
+  };
+  position?: {
+    totalAssets: string;
+    totalLiabilities: string;
+    totalEquity: string;
+    asOf: string;
   };
 }
 
@@ -110,6 +117,20 @@ async function fetchCashWidget(): Promise<NonNullable<DashboardWidgetData['cash'
   return { cashBalance: money(res.data.total), cashByAccount: accounts };
 }
 
+async function fetchPositionWidget(): Promise<NonNullable<DashboardWidgetData['position']>> {
+  const today = iso(new Date());
+  const res = await apiRequest<Record<string, unknown>>({
+    method: 'GET',
+    url: `/api/v1/reports/balance-sheet?asOf=${today}`,
+  });
+  return {
+    totalAssets: money(res.data.totalAssets),
+    totalLiabilities: money(res.data.totalLiabilities),
+    totalEquity: money(res.data.totalEquity),
+    asOf: String(res.data.asOf ?? today),
+  };
+}
+
 async function fetchOverviewWidget(): Promise<NonNullable<DashboardWidgetData['overview']>> {
   const res = await apiRequest<Record<string, unknown>>({
     method: 'GET',
@@ -162,6 +183,7 @@ export async function getDashboardWidget(
     balances: 'reports',
     cash: 'reports',
     overview: 'dashboard',
+    position: 'reports',
   };
   if (isModuleMocked(moduleFor[widget])) {
     const s = buildMockSummary(companyId);
@@ -174,6 +196,12 @@ export async function getDashboardWidget(
         return { cash: { cashBalance: s.cashBalance, cashByAccount: s.cashByAccount } };
       case 'overview':
         return { overview: { monthlySeries: s.monthlySeries, topProjects: s.topProjects, overdueInvoices: s.overdueInvoices } };
+      case 'position': {
+        const accounts = mockDb.accounts.filter((a) => a.companyId === companyId);
+        const assets = sumMoney(accounts.filter((a) => a.type === 'asset').map((a) => a.balance));
+        const liabilities = sumMoney(accounts.filter((a) => a.type === 'liability').map((a) => a.balance));
+        return { position: { totalAssets: assets, totalLiabilities: liabilities, totalEquity: subMoney(assets, liabilities), asOf: TODAY_ISO } };
+      }
     }
   }
   switch (widget) {
@@ -185,6 +213,8 @@ export async function getDashboardWidget(
       return { cash: await fetchCashWidget() };
     case 'overview':
       return { overview: await fetchOverviewWidget() };
+    case 'position':
+      return { position: await fetchPositionWidget() };
   }
 }
 

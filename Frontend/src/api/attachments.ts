@@ -30,6 +30,7 @@ interface AttachmentView {
   mimeType: string;
   sizeBytes: string;
   checksum: string | null;
+  category: string | null;
   createdAt: string;
 }
 
@@ -157,6 +158,78 @@ export async function listEntityAttachments(
 
 export async function deleteAttachment(id: string): Promise<void> {
   await apiRequest<unknown>({ method: 'DELETE', url: `/api/v1/attachments/${id}` });
+}
+
+// ---------- company documents vault ----------
+
+export interface CompanyDocument {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  category: string | null;
+  uploadedAt: string;
+}
+
+export async function listCompanyDocuments(companyId: string): Promise<CompanyDocument[]> {
+  const res = await apiRequest<AttachmentView[]>({
+    method: 'GET',
+    url: `/api/v1/attachments?entityType=company&entityId=${companyId}`,
+  });
+  return res.data.map((v) => ({
+    id: v.id,
+    fileName: v.fileName,
+    mimeType: v.mimeType,
+    sizeBytes: Number(v.sizeBytes),
+    category: v.category ?? null,
+    uploadedAt: typeof v.createdAt === 'string' ? v.createdAt : '',
+  }));
+}
+
+export async function uploadCompanyDocument(
+  companyId: string,
+  file: File,
+  category: string,
+  onProgress?: (pct: number) => void
+): Promise<CompanyDocument> {
+  const prepared = await compressReceiptImage(file);
+  if (!RECEIPT_MIME_TYPES.has(prepared.type)) {
+    throw new ApiClientError(422, {
+      code: 'VALIDATION_ERROR',
+      message: 'Unsupported file type. Use PDF, JPEG, PNG, WebP or HEIC.',
+      requestId: generateRequestId(),
+      layer: 'route/validation',
+    });
+  }
+  if (prepared.size > RECEIPT_MAX_BYTES) {
+    throw new ApiClientError(422, {
+      code: 'VALIDATION_ERROR',
+      message: 'File exceeds the 10 MB limit.',
+      requestId: generateRequestId(),
+      layer: 'route/validation',
+    });
+  }
+  onProgress?.(10);
+  const form = new FormData();
+  form.set('entityType', 'company');
+  form.set('entityId', companyId);
+  form.set('category', category);
+  form.set('file', prepared, prepared.name);
+  const res = await apiRequest<AttachmentView>({
+    method: 'POST',
+    url: '/api/v1/attachments/upload',
+    body: form,
+  });
+  onProgress?.(100);
+  const v = res.data;
+  return {
+    id: v.id,
+    fileName: v.fileName,
+    mimeType: v.mimeType,
+    sizeBytes: Number(v.sizeBytes),
+    category: v.category ?? category,
+    uploadedAt: typeof v.createdAt === 'string' ? v.createdAt : '',
+  };
 }
 
 // ---------- receipts library ----------

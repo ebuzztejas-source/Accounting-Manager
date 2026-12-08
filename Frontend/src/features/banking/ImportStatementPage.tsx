@@ -47,6 +47,8 @@ export function ImportStatementPage() {
   const [refCol, setRefCol] = useState(2);
   const [debitCol, setDebitCol] = useState(3);
   const [creditCol, setCreditCol] = useState(4);
+  const [openingBalance, setOpeningBalance] = useState('');
+  const [closingBalance, setClosingBalance] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -116,6 +118,8 @@ export function ImportStatementPage() {
             debit: debitCol,
             credit: creditCol,
           },
+          openingBalance: openingBalance || undefined,
+          closingBalance: closingBalance || undefined,
         });
         const rec = await createReconciliation({
           bankAccountId,
@@ -186,6 +190,40 @@ export function ImportStatementPage() {
               ))}
             </select>
           </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="imp-opening" className="block text-xs font-medium text-[#0F172A] mb-1">
+                Opening Balance <span className="text-[#64748B] font-normal">(optional)</span>
+              </label>
+              <input
+                id="imp-opening"
+                type="text"
+                inputMode="decimal"
+                value={openingBalance}
+                onChange={(e) => setOpeningBalance(e.target.value)}
+                placeholder="Auto: last reconciled balance"
+                className="w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+              />
+            </div>
+            <div>
+              <label htmlFor="imp-closing" className="block text-xs font-medium text-[#0F172A] mb-1">
+                Closing Balance <span className="text-[#64748B] font-normal">(optional)</span>
+              </label>
+              <input
+                id="imp-closing"
+                type="text"
+                inputMode="decimal"
+                value={closingBalance}
+                onChange={(e) => setClosingBalance(e.target.value)}
+                placeholder="Auto: opening + statement lines"
+                className="w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+              />
+            </div>
+          </div>
+          <p className="text-[11px] text-[#64748B] -mt-2">
+            Leave blank to auto-calculate. Enter the real balances from your bank statement to reconcile against them.
+          </p>
 
           <div className="border border-dashed border-[#CBD5E1] rounded-[6px] p-6 text-center bg-slate-50/70">
             <Upload className="w-6 h-6 text-[#64748B] mx-auto mb-2" />

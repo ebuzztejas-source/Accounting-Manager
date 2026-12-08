@@ -744,32 +744,6 @@ export async function importStatement(
         fields.periodEnd || fields.period_end || dates.at(-1) || periodStart;
       parseDate(periodStart, 'periodStart', true);
       parseDate(periodEnd, 'periodEnd', true);
-      const openingBalance = fields.openingBalance ?? fields.opening_balance;
-      const closingBalance = fields.closingBalance ?? fields.closing_balance;
-      const statement = await query<{ id: string }>(
-        `INSERT INTO bank_statements
-           (company_id, bank_account_id, period_start, period_end,
-            opening_balance, closing_balance, source_file_key, imported_by)
-         VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, $8)
-         RETURNING id`,
-        [
-          companyId,
-          bankAccountId,
-          periodStart,
-          periodEnd,
-          openingBalance === undefined || openingBalance === '' ? '0' : String(openingBalance),
-          closingBalance === undefined || closingBalance === '' ? '0' : String(closingBalance),
-          optionalText(fields.fileName ?? fields.file_name, 'fileName', 300),
-          metadata.actorUserId,
-        ],
-        client,
-      );
-      const statementId = statement.rows[0]?.id;
-      if (!statementId) {
-        throw new AppError('INTERNAL', 'The statement could not be created.', {
-          layer: 'repository/SQL',
-        });
-      }
 
       const seen = new Set<string>();
       const candidates: ParsedStatementRow[] = [];
@@ -800,6 +774,50 @@ export async function importStatement(
         (row) => !existing.has(`${row.date}|${row.amount}|${row.reference ?? ''}`),
       );
       const skippedDuplicates = candidates.length - fresh.length;
+
+      const prevCleared = await query<{ balance: string }>(
+        `SELECT COALESCE(SUM(jl.debit - jl.credit), 0)::text AS balance
+           FROM bank_reconciliation_items i
+           JOIN bank_reconciliations r ON r.id = i.reconciliation_id
+           JOIN journal_lines jl ON jl.id = i.journal_line_id
+           JOIN bank_accounts ba ON ba.account_id = jl.account_id AND ba.company_id = jl.company_id
+          WHERE i.company_id = $1 AND ba.id = $2 AND r.status = 'completed'`,
+        [companyId, bankAccountId],
+        client,
+      );
+      const prevBalance = new Decimal(prevCleared.rows[0]?.balance ?? '0');
+      const lineTotal = fresh.reduce((sum, row) => sum.plus(row.amount), new Decimal(0));
+      const rawOpening = fields.openingBalance ?? fields.opening_balance;
+      const rawClosing = fields.closingBalance ?? fields.closing_balance;
+      const hasOpening = rawOpening !== undefined && rawOpening !== '';
+      const hasClosing = rawClosing !== undefined && rawClosing !== '';
+      const openingDec = hasOpening ? new Decimal(String(rawOpening)) : prevBalance;
+      const closingDec = hasClosing ? new Decimal(String(rawClosing)) : openingDec.plus(lineTotal);
+
+      const statement = await query<{ id: string }>(
+        `INSERT INTO bank_statements
+           (company_id, bank_account_id, period_start, period_end,
+            opening_balance, closing_balance, source_file_key, imported_by)
+         VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, $8)
+         RETURNING id`,
+        [
+          companyId,
+          bankAccountId,
+          periodStart,
+          periodEnd,
+          openingDec.toFixed(2),
+          closingDec.toFixed(2),
+          optionalText(fields.fileName ?? fields.file_name, 'fileName', 300),
+          metadata.actorUserId,
+        ],
+        client,
+      );
+      const statementId = statement.rows[0]?.id;
+      if (!statementId) {
+        throw new AppError('INTERNAL', 'The statement could not be created.', {
+          layer: 'repository/SQL',
+        });
+      }
       if (fresh.length > 0) {
         await query(
           `INSERT INTO bank_statement_lines

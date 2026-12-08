@@ -91,12 +91,13 @@ export interface AttachmentView {
   mimeType: string;
   sizeBytes: string;
   checksum: string | null;
+  category: string | null;
   createdAt: unknown;
 }
 
 const attachmentColumns = `id, entity_type AS "entityType", entity_id AS "entityId",
   file_name AS "fileName", mime_type AS "mimeType", size_bytes::text AS "sizeBytes",
-  checksum, created_at AS "createdAt"`;
+  checksum, category, created_at AS "createdAt"`;
 
 export async function presignAttachment(
   companyId: string,
@@ -244,13 +245,17 @@ async function confirmUpload(
  */
 export async function uploadAttachmentDirect(
   companyId: string,
-  input: { entityType: string; entityId: string; fileName: string; mimeType: string },
+  input: { entityType: string; entityId: string; fileName: string; mimeType: string; category?: string },
   file: Buffer,
   metadata: RequestMetadata & { actorUserId: string },
 ): Promise<AttachmentView> {
   const entityId = uuid(input.entityId, 'entityId');
   const fileName = typeof input.fileName === 'string' ? input.fileName.trim() : '';
   const mimeType = typeof input.mimeType === 'string' ? input.mimeType : '';
+  const category =
+    typeof input.category === 'string' && input.category.trim()
+      ? input.category.trim().slice(0, 60)
+      : null;
   if (!fileName || fileName.length > 500) {
     throw new AppError('VALIDATION_ERROR', 'fileName is required.', { layer: 'route/validation' });
   }
@@ -274,10 +279,10 @@ export async function uploadAttachmentDirect(
         const inserted = await query<AttachmentView>(
           `INSERT INTO attachments
              (company_id, entity_type, entity_id, storage_key, file_name,
-              mime_type, size_bytes, checksum, uploaded_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8)
+              mime_type, size_bytes, checksum, category, uploaded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8,$9)
            RETURNING ${attachmentColumns}`,
-          [companyId, input.entityType, entityId, key, fileName, mimeType, file.length, metadata.actorUserId],
+          [companyId, input.entityType, entityId, key, fileName, mimeType, file.length, category, metadata.actorUserId],
           client,
         );
         const attachment = inserted.rows[0];
@@ -373,7 +378,8 @@ export async function deleteAttachment(
     );
     parentIsDraft = parent.rows[0]?.status === 'draft';
   }
-  if (!parentIsDraft) {
+  // Company vault documents have no draft/posted lifecycle — always deletable.
+  if (attachment.entityType !== 'company' && !parentIsDraft) {
     throw new AppError('CONFLICT', 'Attachments can only be deleted while the document is draft.', {
       layer: 'service',
     });
