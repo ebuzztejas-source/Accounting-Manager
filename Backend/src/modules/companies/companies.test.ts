@@ -170,15 +170,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('companies feature', () => {
     expect(idsB).not.toContain(companyB.id);
   });
 
-  it('rejects company creation for users without owner membership or super admin', async () => {
+  it('lets a user with no company create their first one, but rejects non-owner members', async () => {
+    // Bootstrap: a user with zero memberships may create their first company.
     const plain = await insertPlainUser();
-    const token = await loginAs('viewer', plain);
-    const response = await requestApp(
+    const plainToken = await loginAs('viewer', plain);
+    const created = await requestApp(
       app(),
       '/api/v1/companies',
-      jsonRequest({ name: 'Nope Co' }, { Authorization: `Bearer ${token}` }),
+      jsonRequest({ name: 'Bootstrap Co' }, { Authorization: `Bearer ${plainToken}` }),
     );
-    expect(response.status).toBe(403);
+    expect(created.status).toBe(201);
+    const bootstrap = (await created.json()).data as { id: string };
+    const membership = await query<{ role: string }>(
+      `SELECT role FROM company_users WHERE company_id = $1 AND user_id = $2`,
+      [bootstrap.id, plain],
+    );
+    expect(membership.rows[0]?.role).toBe('owner');
+
+    // A user who already belongs to a company as non-owner cannot create another.
+    const member = await createTestCompany('viewer');
+    const memberToken = await loginAs('viewer', member.userId);
+    const denied = await requestApp(
+      app(),
+      '/api/v1/companies',
+      jsonRequest({ name: 'Nope Co' }, { Authorization: `Bearer ${memberToken}` }),
+    );
+    expect(denied.status).toBe(403);
   });
 
   it('serves cached accounts with zero queries on the second read and refreshes after PATCH', async () => {

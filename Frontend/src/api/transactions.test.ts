@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { http, HttpResponse } from 'msw';
+import { http } from 'msw';
 import { API, mockServer, ok, err } from '../test/msw';
 
 vi.stubEnv('VITE_USE_MOCK', 'false');
@@ -174,56 +174,37 @@ describe('transactions — real API contract', () => {
     expect(friendlyApiError(unbal).title).toBe('Journal does not balance');
   });
 
-  it('receipt upload runs presign → PUT → confirm and returns the attachment', async () => {
+  it('receipt upload posts the file to /attachments/upload and returns the attachment', async () => {
     const { attachments } = await mod();
     const calls: string[] = [];
-    server.use(
-      http.post(`${API}/attachments/presign`, async ({ request }) => {
-        calls.push('presign');
-        const body = (await request.json()) as Record<string, unknown>;
-        expect(body.entityType).toBe('bill');
-        return ok({ uploadUrl: 'https://r2.example.com/upload-key', storageKey: 'key-1', expiresIn: 900 });
-      }),
-      http.put('https://r2.example.com/upload-key', () => {
-        calls.push('put');
-        return new HttpResponse(null, { status: 200 });
-      }),
-      http.post(`${API}/attachments/confirm`, async ({ request }) => {
-        calls.push('confirm');
-        const body = (await request.json()) as Record<string, unknown>;
-        expect(body.storageKey).toBe('key-1');
-        return ok({ id: 'att-1', entityType: 'bill', entityId: 'b-1', fileName: 'r.jpg', mimeType: 'image/jpeg', sizeBytes: '12345', checksum: null, createdAt: '2026-01-01T00:00:00Z' });
-      })
-    );
-    // jsdom XHR bypasses MSW — stub a minimal XHR that reports success
-    class FakeXHR {
-      upload = { onprogress: null as null | ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) };
-      status = 200;
-      responseText = '{}';
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      open() {}
-      setRequestHeader() {}
-      send() {
-        this.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 1 });
-        this.onload?.();
-      }
-    }
-    vi.stubGlobal('XMLHttpRequest', FakeXHR);
-    const file = new File([new Uint8Array(2048)], 'receipt.jpg', { type: 'image/jpeg' });
+    // jsdom FormData/File can't be serialized by undici fetch — stub fetch directly.
+    vi.stubGlobal('fetch', async (url: unknown, init?: RequestInit) => {
+      calls.push(String(url));
+      const form = init?.body as FormData;
+      expect(form.get('entityType')).toBe('bill');
+      expect(form.get('entityId')).toBe('b-1');
+      expect(form.get('file')).toBeTruthy();
+      return new Response(
+        JSON.stringify({
+          data: { id: 'att-1', entityType: 'bill', entityId: 'b-1', fileName: 'receipt.jpg', mimeType: 'image/jpeg', sizeBytes: '12345', checksum: null, category: null, createdAt: '2026-01-01T00:00:00Z' },
+          meta: {},
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
     // jsdom lacks createImageBitmap/canvas — stub to pass-through path
     vi.stubGlobal('createImageBitmap', async () => ({ width: 100, height: 100, close: () => {} }));
+    const file = new File([new Uint8Array(2048)], 'receipt.jpg', { type: 'image/jpeg' });
     const item = await attachments.uploadReceipt('bill', 'b-1', file, () => {});
-    // 'put' is simulated by FakeXHR (jsdom XHR cannot reach MSW/interceptors)
-    expect(calls).toEqual(['presign', 'confirm']);
+    expect(calls).toEqual(['http://localhost:4000/api/v1/attachments/upload']);
     expect(item.id).toBe('att-1');
-    expect(item.fileName).toBe('r.jpg');
+    expect(item.fileName).toBe('receipt.jpg');
   });
 
   it('upload failure propagates so the caller can keep the form and offer retry', async () => {
     const { attachments } = await mod();
     server.use(
-      http.post(`${API}/attachments/presign`, () =>
+      http.post(`${API}/attachments/upload`, () =>
         err(422, 'VALIDATION_ERROR', 'The file type is not supported.', 'req-up')
       )
     );

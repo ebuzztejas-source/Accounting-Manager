@@ -598,6 +598,13 @@ export function CashRegisterPage() {
                 <button
                   type="button"
                   disabled={transferMutation.isPending || !bankAccountId || net <= 0}
+                  title={
+                    net <= 0
+                      ? 'Nothing to withdraw — register total minus cash received is zero or less. Enter amounts in the Register tab.'
+                      : !bankAccountId
+                        ? 'Select a bank account first'
+                        : undefined
+                  }
                   onClick={() => transferMutation.mutate()}
                   className="h-9 px-4 inline-flex items-center gap-1.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-[6px] disabled:opacity-50"
                 >
@@ -606,6 +613,12 @@ export function CashRegisterPage() {
                 </button>
               ) : null}
             </div>
+            {net <= 0 && !savedDay?.payload.postedTransfer ? (
+              <p className="text-[11px] text-[#B45309] mt-2">
+                Net withdrawal is zero — the Register total ({fmt(registerTotal)}) minus cash received ({fmt(recv)})
+                is not positive. Enter site amounts on the Register tab first.
+              </p>
+            ) : null}
             {!cashAccount ? (
               <p className="text-[11px] text-[#B45309] mt-2">No cash ledger account (subtype “cash”) found — posting unavailable.</p>
             ) : null}
