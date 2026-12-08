@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileSpreadsheet, Upload } from 'lucide-react';
@@ -51,6 +51,8 @@ export function ImportStatementPage() {
   const [closingBalance, setClosingBalance] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [dragging, setDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: banks = [] } = useQuery({
     queryKey: ['bank-accounts', companyId],
@@ -74,6 +76,15 @@ export function ImportStatementPage() {
       setStep('map');
       if (realBankFlow) void runServerPreview(file ?? new File([text], 'statement.csv', { type: 'text/csv' }));
     }
+  };
+
+  const handleFile = (file: File | undefined | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') loadCsvContent(reader.result, file);
+    };
+    reader.readAsText(file);
   };
 
   const runServerPreview = async (file: File | Blob) => {
@@ -225,27 +236,54 @@ export function ImportStatementPage() {
             Leave blank to auto-calculate. Enter the real balances from your bank statement to reconcile against them.
           </p>
 
-          <div className="border border-dashed border-[#CBD5E1] rounded-[6px] p-6 text-center bg-slate-50/70">
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              handleFile(e.dataTransfer.files?.[0]);
+            }}
+            className={`border-2 border-dashed rounded-[6px] p-6 text-center cursor-pointer transition-colors ${
+              dragging ? 'border-[#0F766E] bg-[#F0FDFA]' : 'border-[#CBD5E1] bg-slate-50/70 hover:border-[#0F766E] hover:bg-[#F8FAFC]'
+            }`}
+          >
             <Upload className="w-6 h-6 text-[#64748B] mx-auto mb-2" />
-            <div className="text-sm font-medium text-[#0F172A] mb-1">Upload bank CSV export</div>
+            <div className="text-sm font-medium text-[#0F172A] mb-1">
+              {dragging ? 'Drop the CSV here' : 'Drag & drop your bank CSV here, or'}
+            </div>
+            {!dragging && (
+              <div className="text-xs font-medium text-[#1E5AA8] hover:underline mb-1">
+                click to browse files
+              </div>
+            )}
+            <div className="text-[11px] text-[#64748B]">.csv files only</div>
             <input
+              ref={fileInputRef}
               type="file"
               accept=".csv,text/csv"
+              className="hidden"
               onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                const reader = new FileReader();
-                reader.onload = () => {
-                  if (typeof reader.result === 'string') loadCsvContent(reader.result, file);
-                };
-                reader.readAsText(file);
+                handleFile(e.target.files?.[0]);
+                e.target.value = '';
               }}
-              className="text-xs text-[#64748B]"
             />
             <div className="mt-3">
               <button
                 type="button"
-                onClick={() => loadCsvContent(SAMPLE_CSV)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  loadCsvContent(SAMPLE_CSV);
+                }}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E5AA8] hover:underline"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />

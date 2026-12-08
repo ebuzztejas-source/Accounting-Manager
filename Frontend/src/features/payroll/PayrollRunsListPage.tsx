@@ -33,6 +33,12 @@ export function PayrollRunsListPage() {
       await qc.invalidateQueries({ queryKey: ['payroll-runs'] });
       pushToast({ title: 'Payroll run created', message: run.number, variant: 'success' });
       navigate(`/payroll/runs/${run.id}`);
+    } catch (err) {
+      pushToast({
+        title: 'Could not create payroll run',
+        message: err instanceof Error ? err.message : 'Unknown error',
+        variant: 'error',
+      });
     } finally {
       setCreating(false);
     }
