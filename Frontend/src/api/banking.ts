@@ -1,4 +1,4 @@
-import { apiRequest, ApiClientError } from './client';
+import { apiRequest } from './client';
 import {
   bankAccountViewToBankAccount,
   outstandingLineToLedgerTx,
@@ -40,6 +40,41 @@ export async function listBankAccounts(companyId: string): Promise<BankAccount[]
   return all;
 }
 
+export interface BankAccountInput {
+  bankName: string;
+  accountName: string;
+  accountNumber?: string;
+  currency?: string;
+}
+
+export async function createBankAccount(input: BankAccountInput): Promise<BankAccount> {
+  const res = await apiRequest<BankAccount>({
+    method: 'POST',
+    url: '/api/v1/bank-accounts',
+    body: input,
+    mapResponse: (d) => bankAccountViewToBankAccount(d as BackendBankAccountView),
+    mockHandler: async ({ role: actorRole, requestId }) => {
+      await mockDelay();
+      assertPermission(actorRole, 'manage_settings', requestId);
+      const created: BankAccount = {
+        id: `ba-${Date.now()}`,
+        companyId: 'comp-mlima',
+        name: input.accountName,
+        bankName: input.bankName,
+        accountNumber: input.accountNumber ?? '',
+        currency: input.currency ?? 'TZS',
+        glAccountId: `gl-${Date.now()}`,
+        ledgerBalance: '0.00',
+        statementBalance: '0.00',
+        lastReconciledDate: null,
+      };
+      mockDb.bankAccounts.unshift(created);
+      return { data: created };
+    },
+  });
+  return res.data;
+}
+
 function transferNamesPayload(payload: { fromAccountName?: string; toAccountName?: string; fromAccountId: string; toAccountId: string }): Map<string, string> {
   const names = new Map<string, string>();
   if (payload.fromAccountName) names.set(payload.fromAccountId, payload.fromAccountName);
@@ -48,22 +83,23 @@ function transferNamesPayload(payload: { fromAccountName?: string; toAccountName
 }
 
 export async function listBankTransfers(companyId: string): Promise<BankTransfer[]> {
-  // Backend exposes POST /bank-transfers only; there is no list endpoint yet.
-  // A 404 means "endpoint absent" → treat as empty list so the page still renders.
-  try {
-    const res = await apiRequest<BankTransfer[]>({
+  const all: BankTransfer[] = [];
+  let cursor: string | null = null;
+  do {
+    const res: ApiResponse<BankTransfer[]> = await apiRequest<BankTransfer[], { cursor?: string; limit?: number }>({
       method: 'GET',
-      url: '/api/v1/bank-transfers',
+      url: `/api/v1/bank-transfers?limit=100` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      mapResponse: (data) =>
+        (data as BackendTransferView[]).map((v) => transferViewToBankTransfer(v)),
       mockHandler: async () => {
         await mockDelay();
         return { data: mockDb.bankTransfers.filter((t) => t.companyId === companyId) };
       },
     });
-    return res.data;
-  } catch (err) {
-    if (err instanceof ApiClientError && err.status === 404) return [];
-    throw err;
-  }
+    all.push(...res.data);
+    cursor = (res as unknown as { meta?: { nextCursor?: string | null } }).meta?.nextCursor ?? null;
+  } while (cursor);
+  return all;
 }
 
 export async function createBankTransfer(

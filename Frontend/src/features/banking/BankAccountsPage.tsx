@@ -1,17 +1,52 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeftRight, CheckCircle2, Upload } from 'lucide-react';
-import { listBankAccounts, listReconciliations } from '../../api/banking';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeftRight, CheckCircle2, Plus, Upload } from 'lucide-react';
+import { createBankAccount, listBankAccounts, listReconciliations } from '../../api/banking';
 import { useAuth } from '../../auth/AuthContext';
+import { Drawer } from '../../components/Drawer';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { PageHeader } from '../../components/PageHeader';
 import { Skeleton } from '../../components/Skeleton';
+import { useToast } from '../../components/Toast';
 import { formatDate } from '../../lib/dates';
 import { formatTZS } from '../../lib/money';
+
+const inputCls = 'w-full h-9 px-2.5 text-sm border border-[#E2E8F0] rounded-[6px] focus:border-[#1E5AA8] focus:outline-none';
 
 export function BankAccountsPage() {
   const { companyId, can } = useAuth();
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { pushToast } = useToast();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [bankName, setBankName] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [currency, setCurrency] = useState('TZS');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      createBankAccount({
+        bankName: bankName.trim(),
+        accountName: accountName.trim(),
+        accountNumber: accountNumber.trim() || undefined,
+        currency,
+      }),
+    onSuccess: (created) => {
+      qc.invalidateQueries({ queryKey: ['bank-accounts'] });
+      setDrawerOpen(false);
+      setBankName('');
+      setAccountName('');
+      setAccountNumber('');
+      setCurrency('TZS');
+      pushToast({ title: 'Account added', message: `${created.name} is ready for transfers and imports.`, variant: 'success' });
+    },
+    onError: (err) => {
+      setFormError(err instanceof Error ? err.message : 'Unable to create account.');
+    },
+  });
 
   const { data: accounts = [], isLoading, error, refetch } = useQuery({
     queryKey: ['bank-accounts', companyId],
@@ -31,14 +66,26 @@ export function BankAccountsPage() {
         title="Bank & Cash Accounts"
         subtitle="Monitor ledger vs bank statement balances and start reconciliations"
         secondaryActions={
-          <button
-            type="button"
-            onClick={() => navigate('/banking/transfers')}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
-          >
-            <ArrowLeftRight className="w-4 h-4" />
-            Transfers
-          </button>
+          <div className="flex items-center gap-2">
+            {can('manage_settings') && (
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
+              >
+                <Plus className="w-4 h-4" />
+                New Account
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate('/banking/transfers')}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
+            >
+              <ArrowLeftRight className="w-4 h-4" />
+              Transfers
+            </button>
+          </div>
         }
         primaryAction={
           can('reconcile_bank') ? (
@@ -107,6 +154,94 @@ export function BankAccountsPage() {
           })}
         </div>
       )}
+
+      <Drawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title="New Bank / Cash Account"
+        subtitle="Adds a ledger-linked account for transfers, imports and reconciliation"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setFormError(null);
+            if (!bankName.trim() || !accountName.trim()) {
+              setFormError('Bank name and account name are required.');
+              return;
+            }
+            createMutation.mutate();
+          }}
+          className="space-y-4"
+        >
+          {formError && (
+            <div className="text-sm text-[#B91C1C] bg-red-50 border border-red-200 rounded-[6px] px-3 py-2">
+              {formError}
+            </div>
+          )}
+          <div>
+            <label htmlFor="ba-bank" className="block text-xs font-medium text-[#0F172A] mb-1">
+              Bank / Institution <span className="text-[#B91C1C]">*</span>
+            </label>
+            <input
+              id="ba-bank"
+              type="text"
+              value={bankName}
+              onChange={(e) => setBankName(e.target.value)}
+              placeholder="e.g. CRDB Bank, NMB, Petty Cash"
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label htmlFor="ba-name" className="block text-xs font-medium text-[#0F172A] mb-1">
+              Account Name <span className="text-[#B91C1C]">*</span>
+            </label>
+            <input
+              id="ba-name"
+              type="text"
+              value={accountName}
+              onChange={(e) => setAccountName(e.target.value)}
+              placeholder="e.g. Current Account, Petty Cash Float"
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label htmlFor="ba-number" className="block text-xs font-medium text-[#0F172A] mb-1">Account Number</label>
+            <input
+              id="ba-number"
+              type="text"
+              value={accountNumber}
+              onChange={(e) => setAccountNumber(e.target.value)}
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label htmlFor="ba-currency" className="block text-xs font-medium text-[#0F172A] mb-1">Currency</label>
+            <select
+              id="ba-currency"
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className={inputCls}
+            >
+              <option value="TZS">TZS — Tanzanian Shilling</option>
+              <option value="USD">USD — US Dollar</option>
+              <option value="KES">KES — Kenyan Shilling</option>
+              <option value="EUR">EUR — Euro</option>
+            </select>
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-[#E2E8F0]">
+            <button type="button" onClick={() => setDrawerOpen(false)} className="px-3.5 py-2 text-sm border border-[#E2E8F0] rounded-[6px]">
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={createMutation.isPending}
+              className="px-4 py-2 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px] disabled:opacity-60"
+            >
+              {createMutation.isPending ? 'Creating...' : 'Create Account'}
+            </button>
+          </div>
+        </form>
+      </Drawer>
     </div>
   );
 }

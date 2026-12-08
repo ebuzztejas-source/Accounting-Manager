@@ -4,6 +4,9 @@ import { query, withTx, type Queryable } from '../../db.js';
 import { decodeCursor, encodeCursor, encodeNameCursor, decodeNameCursor, parseLimit } from '../../pagination.js';
 import { postJournal } from '../../lib/posting.js';
 import { accountsCache } from '../accounts/accounts.service.js';
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 import { accountLedger, parseLedgerFilters } from '../ledger/ledger.service.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import {
@@ -48,6 +51,50 @@ const bankColumns = `ba.id, ba.company_id AS "companyId", ba.account_id AS "acco
   ba.created_at AS "createdAt", ba.updated_at AS "updatedAt"`;
 
 const bankJoins = `FROM bank_accounts ba JOIN accounts a ON a.id = ba.account_id`;
+
+/**
+ * A transfer leg may reference either a bank_accounts row (preferred — carries
+ * bank name/number) or a bare asset ledger account with subtype bank/cash
+ * (e.g. "Cash on Hand"). Both resolve to the underlying ledger account id,
+ * which is what bank_transfers.from_account_id / to_account_id store.
+ */
+async function resolveTransferLeg(
+  companyId: string,
+  id: string,
+  executor?: Queryable,
+): Promise<{ accountId: string; isActive: boolean; label: string }> {
+  requireUuid(id, 'id');
+  const bank = await query<{ accountId: string; isActive: boolean; bankName: string; accountName: string }>(
+    `SELECT account_id AS "accountId", is_active AS "isActive",
+            bank_name AS "bankName", account_name AS "accountName"
+       FROM bank_accounts WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+    executor,
+  );
+  const bankRow = bank.rows[0];
+  if (bankRow) {
+    return {
+      accountId: bankRow.accountId,
+      isActive: bankRow.isActive,
+      label: `${bankRow.bankName} — ${bankRow.accountName}`,
+    };
+  }
+  const account = await query<{ id: string; name: string; isActive: boolean }>(
+    `SELECT id, name, is_active AS "isActive"
+       FROM accounts
+      WHERE id = $1 AND company_id = $2 AND type = 'asset'
+        AND subtype IN ('bank', 'cash')`,
+    [id, companyId],
+    executor,
+  );
+  const accountRow = account.rows[0];
+  if (!accountRow) {
+    throw new AppError('NOT_FOUND', 'The bank or cash account was not found.', {
+      layer: 'repository/SQL',
+    });
+  }
+  return { accountId: accountRow.id, isActive: accountRow.isActive, label: accountRow.name };
+}
 
 async function getBankAccountRow(
   companyId: string,
@@ -418,7 +465,58 @@ export interface TransferView {
   feeAmount: string;
   reference: string | null;
   journalEntryId: string | null;
+  fromName?: string;
+  toName?: string;
   createdAt: unknown;
+}
+
+const TRANSFER_VIEW_SQL = `SELECT t.id, t.company_id AS "companyId", t.number,
+        t.transfer_date::text AS "transferDate",
+        ba_from.id AS "fromBankAccountId", ba_to.id AS "toBankAccountId",
+        t.from_account_id AS "fromAccountId", t.to_account_id AS "toAccountId",
+        t.amount::text AS amount, t.fee_amount::text AS "feeAmount",
+        t.reference, t.journal_entry_id AS "journalEntryId",
+        COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ba_from.bank_name, ba_from.account_name)), ''), af.name, '') AS "fromName",
+        COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ba_to.bank_name, ba_to.account_name)), ''), at.name, '') AS "toName",
+        t.created_at AS "createdAt"
+   FROM bank_transfers t
+   LEFT JOIN bank_accounts ba_from ON ba_from.account_id = t.from_account_id AND ba_from.company_id = t.company_id
+   LEFT JOIN bank_accounts ba_to ON ba_to.account_id = t.to_account_id AND ba_to.company_id = t.company_id
+   LEFT JOIN accounts af ON af.id = t.from_account_id
+   LEFT JOIN accounts at ON at.id = t.to_account_id`;
+
+export async function listTransfers(
+  companyId: string,
+  limitInput: unknown,
+  cursorInput: unknown,
+): Promise<{ transfers: TransferView[]; nextCursor: string | null }> {
+  const limit = parseLimit(limitInput);
+  const cursorText = typeof cursorInput === 'string' ? cursorInput : undefined;
+  const cursor = cursorText ? decodeCursor(cursorText) : undefined;
+  if (cursor && (!Number.isFinite(Date.parse(cursor.createdAt)) || !uuidPattern.test(cursor.id))) {
+    throw new AppError('VALIDATION_ERROR', 'The pagination cursor is invalid.', {
+      layer: 'route/validation',
+    });
+  }
+  const base = `${TRANSFER_VIEW_SQL} WHERE t.company_id = $1`;
+  const result = cursor
+    ? await query<TransferView>(
+        `${base} AND (t.created_at, t.id) < ($3::timestamptz, $4::uuid)
+         ORDER BY t.created_at DESC, t.id DESC LIMIT $2`,
+        [companyId, limit + 1, cursor.createdAt, cursor.id],
+      )
+    : await query<TransferView>(
+        `${base} ORDER BY t.created_at DESC, t.id DESC LIMIT $2`,
+        [companyId, limit + 1],
+      );
+  const rows = result.rows;
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  const nextCursor =
+    rows.length > limit && last
+      ? encodeCursor({ createdAt: (last.createdAt as Date).toISOString(), id: last.id })
+      : null;
+  return { transfers: page, nextCursor };
 }
 
 export async function createTransfer(
@@ -430,10 +528,15 @@ export async function createTransfer(
   return withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
     async (client) => {
-      const from = await getBankAccountRow(companyId, input.fromBankAccountId, client);
-      const to = await getBankAccountRow(companyId, input.toBankAccountId, client);
+      const from = await resolveTransferLeg(companyId, input.fromBankAccountId, client);
+      const to = await resolveTransferLeg(companyId, input.toBankAccountId, client);
+      if (from.accountId === to.accountId) {
+        throw new AppError('VALIDATION_ERROR', 'from and to must be different accounts.', {
+          layer: 'service',
+        });
+      }
       if (!from.isActive || !to.isActive) {
-        throw new AppError('VALIDATION_ERROR', 'Both bank accounts must be active.', {
+        throw new AppError('VALIDATION_ERROR', 'Both accounts must be active.', {
           layer: 'service',
         });
       }
@@ -504,10 +607,14 @@ export async function createTransfer(
                 t.from_account_id AS "fromAccountId", t.to_account_id AS "toAccountId",
                 t.amount::text AS amount, t.fee_amount::text AS "feeAmount",
                 t.reference, t.journal_entry_id AS "journalEntryId",
+                COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ba_from.bank_name, ba_from.account_name)), ''), af.name, '') AS "fromName",
+                COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ba_to.bank_name, ba_to.account_name)), ''), at.name, '') AS "toName",
                 t.created_at AS "createdAt"
            FROM bank_transfers t
-           JOIN bank_accounts ba_from ON ba_from.account_id = t.from_account_id AND ba_from.company_id = t.company_id
-           JOIN bank_accounts ba_to ON ba_to.account_id = t.to_account_id AND ba_to.company_id = t.company_id
+           LEFT JOIN bank_accounts ba_from ON ba_from.account_id = t.from_account_id AND ba_from.company_id = t.company_id
+           LEFT JOIN bank_accounts ba_to ON ba_to.account_id = t.to_account_id AND ba_to.company_id = t.company_id
+           LEFT JOIN accounts af ON af.id = t.from_account_id
+           LEFT JOIN accounts at ON at.id = t.to_account_id
           WHERE t.id = $1 AND t.company_id = $2`,
         [id, companyId],
         client,

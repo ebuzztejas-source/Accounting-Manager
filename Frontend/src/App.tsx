@@ -47,6 +47,7 @@ import { ReconciliationPage } from './features/banking/ReconciliationPage';
 
 import { EmployeesListPage } from './features/payroll/EmployeesListPage';
 import { EmployeeDetailPage } from './features/payroll/EmployeeDetailPage';
+import { EmployeeEditorPage } from './features/payroll/EmployeeEditorPage';
 import { AdvancesPage } from './features/payroll/AdvancesPage';
 import { PayrollRunsListPage } from './features/payroll/PayrollRunsListPage';
 import { PayrollRunDetailPage } from './features/payroll/PayrollRunDetailPage';
@@ -164,6 +165,7 @@ const router = createBrowserRouter([
 
       // Payroll
       { path: 'payroll/employees', element: <RequirePermission permission="manage_payroll"><EmployeesListPage /></RequirePermission> },
+      { path: 'payroll/employees/new', element: <RequirePermission permission="manage_payroll"><EmployeeEditorPage /></RequirePermission> },
       { path: 'payroll/employees/:id', element: <RequirePermission permission="manage_payroll"><EmployeeDetailPage /></RequirePermission> },
       { path: 'payroll/advances', element: <RequirePermission permission="manage_payroll"><AdvancesPage /></RequirePermission> },
       { path: 'payroll/runs', element: <RequirePermission permission="manage_payroll"><PayrollRunsListPage /></RequirePermission> },

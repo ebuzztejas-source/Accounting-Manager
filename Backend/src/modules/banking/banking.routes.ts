@@ -10,6 +10,7 @@ import {
   importStatementController,
   listBankAccountsController,
   listStatementLinesController,
+  listTransfersController,
   patchBankAccountController,
   previewStatementController,
 } from './banking.controller.js';
@@ -50,6 +51,13 @@ export function createBankingRouter(executor?: Queryable): express.Router {
     requireCompany(executor),
     requirePermission('view_data'),
     bankRegisterController,
+  );
+  router.get(
+    '/bank-transfers',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('view_data'),
+    listTransfersController,
   );
   router.post(
     '/bank-transfers',

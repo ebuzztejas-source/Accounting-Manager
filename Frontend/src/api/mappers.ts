@@ -445,8 +445,12 @@ export interface BackendTransferView {
   companyId: string;
   number: string;
   transferDate: string;
-  fromBankAccountId: string;
-  toBankAccountId: string;
+  fromBankAccountId: string | null;
+  toBankAccountId: string | null;
+  fromAccountId?: string;
+  toAccountId?: string;
+  fromName?: string;
+  toName?: string;
   amount: string;
   feeAmount?: string;
   reference?: string | null;
@@ -457,15 +461,17 @@ export function transferViewToBankTransfer(
   v: BackendTransferView,
   names?: Map<string, string>,
 ): BankTransfer {
+  const fromId = v.fromBankAccountId ?? v.fromAccountId ?? '';
+  const toId = v.toBankAccountId ?? v.toAccountId ?? '';
   return {
     id: v.id,
     companyId: v.companyId,
     number: v.number,
     date: v.transferDate,
-    fromAccountId: v.fromBankAccountId,
-    fromAccountName: names?.get(v.fromBankAccountId) ?? '',
-    toAccountId: v.toBankAccountId,
-    toAccountName: names?.get(v.toBankAccountId) ?? '',
+    fromAccountId: fromId,
+    fromAccountName: v.fromName || names?.get(fromId) || '',
+    toAccountId: toId,
+    toAccountName: v.toName || names?.get(toId) || '',
     amount: v.amount,
     reference: v.reference ?? '',
     notes: '',

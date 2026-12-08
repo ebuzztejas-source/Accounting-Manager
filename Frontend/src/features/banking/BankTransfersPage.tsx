@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { createBankTransfer, listBankAccounts, listBankTransfers } from '../../api/banking';
+import { listAccounts } from '../../api/accounting';
 import type { BankTransfer } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -36,12 +37,40 @@ export function BankTransfersPage() {
     enabled: !!companyId,
   });
 
+  const { data: ledgerAccounts = [] } = useQuery({
+    queryKey: ['accounts', companyId],
+    queryFn: () => listAccounts(companyId || 'comp-mlima', { active: true }),
+    enabled: !!companyId,
+  });
+
+  // Transfer legs: bank/cash accounts (bank_accounts rows) plus any asset
+  // ledger account with subtype bank/cash that isn't already linked to one
+  // (e.g. "Cash on Hand"). The backend resolves either id kind.
+  const transferOptions = useMemo(() => {
+    const linkedGlIds = new Set(banks.map((b) => b.glAccountId));
+    return [
+      ...banks.map((b) => ({
+        id: b.id,
+        label: `${b.bankName} — ${b.name}`,
+      })),
+      ...ledgerAccounts
+        .filter(
+          (a) =>
+            a.type === 'asset' &&
+            (a.subType === 'bank' || a.subType === 'cash') &&
+            !linkedGlIds.has(a.id),
+        )
+        .map((a) => ({ id: a.id, label: `${a.code} — ${a.name}` })),
+    ];
+  }, [banks, ledgerAccounts]);
+  const optionLabel = (id: string) => transferOptions.find((o) => o.id === id)?.label ?? '';
+
   useEffect(() => {
-    if (banks.length >= 2 && !fromId && !toId) {
-      setFromId(banks[0].id);
-      setToId(banks[1].id);
+    if (transferOptions.length >= 2 && !fromId && !toId) {
+      setFromId(transferOptions[0].id);
+      setToId(transferOptions[1].id);
     }
-  }, [banks, fromId, toId]);
+  }, [transferOptions, fromId, toId]);
 
   const { data: transfers = [], isLoading, error, refetch } = useQuery({
     queryKey: ['bank-transfers', companyId],
@@ -58,14 +87,12 @@ export function BankTransfersPage() {
     }
     setSaving(true);
     try {
-      const fromBank = banks.find((b) => b.id === fromId);
-      const toBank = banks.find((b) => b.id === toId);
       const saved = await createBankTransfer(companyId, {
         date,
         fromAccountId: fromId,
-        fromAccountName: fromBank?.name ?? '',
+        fromAccountName: optionLabel(fromId),
         toAccountId: toId,
-        toAccountName: toBank?.name ?? '',
+        toAccountName: optionLabel(toId),
         amount,
         reference: reference || `TRF-${Date.now().toString().slice(-4)}`,
         notes,
@@ -130,8 +157,8 @@ export function BankTransfersPage() {
                 onChange={(e) => setFromId(e.target.value)}
                 className="w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
               >
-                {banks.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
+                {transferOptions.map((o) => (
+                  <option key={o.id} value={o.id}>{o.label}</option>
                 ))}
               </select>
             </div>
@@ -143,8 +170,8 @@ export function BankTransfersPage() {
                 onChange={(e) => setToId(e.target.value)}
                 className="w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
               >
-                {banks.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
+                {transferOptions.map((o) => (
+                  <option key={o.id} value={o.id}>{o.label}</option>
                 ))}
               </select>
             </div>

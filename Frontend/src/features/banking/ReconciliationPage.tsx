@@ -35,8 +35,8 @@ export function ReconciliationPage() {
   const [selectedStatementId, setSelectedStatementId] = useState<string | null>(null);
   const [selectedLedgerId, setSelectedLedgerId] = useState<string | null>(null);
   const [adjOpen, setAdjOpen] = useState(false);
-  const [adjDesc, setAdjDesc] = useState('CRDB Monthly Bank Charges');
-  const [adjAmount, setAdjAmount] = useState('-85000.00');
+  const [adjDesc, setAdjDesc] = useState('');
+  const [adjAmount, setAdjAmount] = useState('0.00');
   const [confirmComplete, setConfirmComplete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);

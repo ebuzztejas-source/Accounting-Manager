@@ -1,6 +1,8 @@
 import express from 'express';
 import { authenticate, requireCompany, requirePermission } from '../../auth.js';
+import { singleFile } from '../../lib/multipart.js';
 import type { Queryable } from '../../db.js';
+import { RECEIPT_MAX_BYTES } from './attachments.service.js';
 import {
   attachmentUrlController,
   confirmAttachmentController,
@@ -8,6 +10,7 @@ import {
   listAttachmentsController,
   presignAttachmentController,
   searchReceiptsController,
+  uploadAttachmentController,
 } from './attachments.controller.js';
 
 export function createAttachmentsRouter(executor?: Queryable): express.Router {
@@ -25,6 +28,14 @@ export function createAttachmentsRouter(executor?: Queryable): express.Router {
     requireCompany(executor),
     requirePermission('create_document'),
     confirmAttachmentController,
+  );
+  router.post(
+    '/attachments/upload',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('create_document'),
+    singleFile('file', RECEIPT_MAX_BYTES),
+    uploadAttachmentController,
   );
   router.get(
     '/attachments',

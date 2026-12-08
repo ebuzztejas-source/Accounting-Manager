@@ -74,6 +74,59 @@ export async function getEmployee(id: string): Promise<Employee> {
   }
 }
 
+export interface EmployeeInput {
+  fullName: string;
+  phone?: string;
+  email?: string;
+  nidaNo?: string;
+  tin?: string;
+  nssfNo?: string;
+  jobTitle?: string;
+  department?: string;
+  employmentType?: 'permanent' | 'contract' | 'casual';
+  hireDate?: string;
+  basicSalary?: string;
+  bankName?: string;
+  bankAccount?: string;
+  projectId?: string;
+}
+
+export async function createEmployee(input: EmployeeInput): Promise<Employee> {
+  const res = await apiRequest<Employee>({
+    method: 'POST',
+    url: '/api/v1/employees',
+    body: input,
+    mapResponse: (d) => employeeViewToEmployee(d as BackendEmployeeView),
+    mockHandler: async ({ role: actorRole, requestId }) => {
+      await mockDelay();
+      assertPermission(actorRole, 'manage_payroll', requestId);
+      const created: Employee = {
+        id: `emp-${Date.now()}`,
+        companyId: 'comp-mlima',
+        employeeNo: `EMP-${String(mockDb.employees.length + 1).padStart(4, '0')}`,
+        fullName: input.fullName,
+        roleTitle: input.jobTitle ?? '',
+        department: input.department ?? '',
+        tin: input.tin ?? '',
+        nssfNo: input.nssfNo ?? '',
+        bankName: input.bankName ?? '',
+        bankAccountNo: input.bankAccount ?? '',
+        phone: input.phone ?? '',
+        email: input.email ?? '',
+        hireDate: input.hireDate ?? new Date().toISOString().slice(0, 10),
+        basicSalary: input.basicSalary ?? '0.00',
+        housingAllowance: '0.00',
+        transportAllowance: '0.00',
+        active: true,
+        payItems: [],
+      };
+      mockDb.employees.unshift(created);
+      return { data: created };
+    },
+  });
+  return res.data;
+}
+
 export async function listAdvances(companyId: string): Promise<SalaryAdvance[]> {
   const all: SalaryAdvance[] = [];
   let cursor: string | null = null;

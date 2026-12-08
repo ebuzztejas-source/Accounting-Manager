@@ -97,7 +97,6 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Accounts', to: '/banking/accounts' },
       { label: 'Transfers', to: '/banking/transfers' },
       { label: 'Import statement', to: '/banking/import' },
-      { label: 'Reconciliation', to: '/banking/accounts' },
     ],
   },
   {

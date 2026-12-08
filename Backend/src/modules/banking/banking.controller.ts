@@ -11,6 +11,7 @@ import {
   importStatement,
   listBankAccounts,
   listStatementLines,
+  listTransfers,
   patchBankAccount,
   previewStatement,
 } from './banking.service.js';
@@ -82,6 +83,11 @@ export const bankRegisterController = asyncHandler(async (req, res) => {
     data: result.lines,
     meta: { nextCursor: result.nextCursor, openingBalance: result.openingBalance },
   });
+});
+
+export const listTransfersController = asyncHandler(async (req, res) => {
+  const result = await listTransfers(companyId(req), req.query.limit, req.query.cursor);
+  res.json({ data: result.transfers, meta: { nextCursor: result.nextCursor } });
 });
 
 export const createTransferController = asyncHandler(async (req, res) => {

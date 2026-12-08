@@ -238,6 +238,63 @@ async function confirmUpload(
   );
 }
 
+/**
+ * Server-side upload: the API receives the file bytes directly (no browser →
+ * object-storage CORS dependency) and writes the object itself.
+ */
+export async function uploadAttachmentDirect(
+  companyId: string,
+  input: { entityType: string; entityId: string; fileName: string; mimeType: string },
+  file: Buffer,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<AttachmentView> {
+  const entityId = uuid(input.entityId, 'entityId');
+  const fileName = typeof input.fileName === 'string' ? input.fileName.trim() : '';
+  const mimeType = typeof input.mimeType === 'string' ? input.mimeType : '';
+  if (!fileName || fileName.length > 500) {
+    throw new AppError('VALIDATION_ERROR', 'fileName is required.', { layer: 'route/validation' });
+  }
+  if (!RECEIPT_MIME_TYPES.has(mimeType)) {
+    throw new AppError('VALIDATION_ERROR', 'The file type is not supported.', {
+      layer: 'route/validation',
+    });
+  }
+  if (file.length === 0 || file.length > RECEIPT_MAX_BYTES) {
+    throw new AppError('VALIDATION_ERROR', 'The file must be between 1 byte and 10 MB.', {
+      layer: 'route/validation',
+    });
+  }
+  await assertEntityInCompany(undefined, companyId, input.entityType, entityId);
+  const { key } = storageKeyFor(companyId, mimeType);
+  await getStorage().put(key, file, mimeType);
+  try {
+    return await withTx(
+      { requestId: metadata.requestId, userId: metadata.actorUserId },
+      async (client) => {
+        const inserted = await query<AttachmentView>(
+          `INSERT INTO attachments
+             (company_id, entity_type, entity_id, storage_key, file_name,
+              mime_type, size_bytes, checksum, uploaded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8)
+           RETURNING ${attachmentColumns}`,
+          [companyId, input.entityType, entityId, key, fileName, mimeType, file.length, metadata.actorUserId],
+          client,
+        );
+        const attachment = inserted.rows[0];
+        if (!attachment) {
+          throw new AppError('INTERNAL', 'The attachment could not be saved.', {
+            layer: 'repository/SQL',
+          });
+        }
+        return attachment;
+      },
+    );
+  } catch (error) {
+    await getStorage().delete(key).catch(() => undefined);
+    throw error;
+  }
+}
+
 export async function listAttachments(
   companyId: string,
   entityType: unknown,

@@ -11,6 +11,7 @@ import {
   parseReceiptQuery,
   presignAttachment,
   searchReceipts,
+  uploadAttachmentDirect,
 } from './attachments.service.js';
 
 function requestBody(req: Request): Record<string, unknown> {
@@ -51,6 +52,27 @@ export const presignAttachmentController = asyncHandler(async (req, res) => {
 
 export const confirmAttachmentController = asyncHandler(async (req, res) => {
   const attachment = await confirmAttachment(companyId(req), requestBody(req), metadata(req));
+  res.status(201).json({ data: attachment, meta: {} });
+});
+
+export const uploadAttachmentController = asyncHandler(async (req, res) => {
+  const file = req.file;
+  if (!file) {
+    throw new AppError('VALIDATION_ERROR', 'A file field named "file" is required.', {
+      layer: 'route/validation',
+    });
+  }
+  const attachment = await uploadAttachmentDirect(
+    companyId(req),
+    {
+      entityType: typeof req.body?.entityType === 'string' ? req.body.entityType : '',
+      entityId: typeof req.body?.entityId === 'string' ? req.body.entityId : '',
+      fileName: file.originalname || 'receipt',
+      mimeType: file.mimetype || '',
+    },
+    file.buffer,
+    metadata(req),
+  );
   res.status(201).json({ data: attachment, meta: {} });
 });
 

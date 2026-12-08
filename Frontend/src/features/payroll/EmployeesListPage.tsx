@@ -54,13 +54,22 @@ export function EmployeesListPage() {
         title="Employees"
         subtitle="Staff roster, TRA TINs, NSSF numbers, and bank remittance accounts"
         primaryAction={
-          <button
-            type="button"
-            onClick={() => navigate('/payroll/runs')}
-            className="h-9 px-4 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px]"
-          >
-            Go to Payroll Runs
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/payroll/runs')}
+              className="h-9 px-4 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px]"
+            >
+              Go to Payroll Runs
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/payroll/employees/new')}
+              className="h-9 px-4 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
+            >
+              Add Employee
+            </button>
+          </div>
         }
       />
 

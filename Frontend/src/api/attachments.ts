@@ -22,12 +22,6 @@ export const RECEIPT_MIME_TYPES = new Set([
 ]);
 export const RECEIPT_MAX_BYTES = 10 * 1024 * 1024;
 
-interface PresignResponse {
-  uploadUrl: string;
-  storageKey: string;
-  expiresIn: number;
-}
-
 interface AttachmentView {
   id: string;
   entityType: string;
@@ -77,37 +71,10 @@ export async function compressReceiptImage(file: File): Promise<File> {
   return new File([blob], name, { type: 'image/jpeg' });
 }
 
-function putWithProgress(url: string, file: File, contentType: string, onProgress?: (pct: number) => void) {
-  return new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('PUT', url);
-    xhr.setRequestHeader('Content-Type', contentType);
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100));
-    };
-    xhr.onload = () =>
-      xhr.status >= 200 && xhr.status < 300
-        ? resolve()
-        : reject(new ApiClientError(xhr.status, {
-            code: 'UPLOAD_FAILED',
-            message: `Storage upload failed (${xhr.status})`,
-            requestId: generateRequestId(),
-            layer: 'infrastructure',
-          }));
-    xhr.onerror = () =>
-      reject(new ApiClientError(0, {
-        code: 'NETWORK_FAILURE',
-        message: 'Network error during upload',
-        requestId: generateRequestId(),
-        layer: 'network',
-      }));
-    xhr.send(file);
-  });
-}
-
 /**
- * Full receipt flow: presign → PUT to uploadUrl (progress) → confirm.
- * Throws ApiClientError on any step; caller must surface failure and keep the form.
+ * Upload flow: POST the file to /attachments/upload (server writes it to
+ * object storage — no browser→R2 CORS dependency). Throws ApiClientError on
+ * failure; caller must surface it and keep the form.
  */
 export async function uploadReceipt(
   entityType: AttachmentEntityType,
@@ -132,25 +99,19 @@ export async function uploadReceipt(
       layer: 'route/validation',
     });
   }
-  const presign = await apiRequest<PresignResponse>({
+  onProgress?.(10);
+  const form = new FormData();
+  form.set('entityType', entityType);
+  form.set('entityId', entityId);
+  form.set('file', prepared, prepared.name);
+  const res = await apiRequest<AttachmentItem>({
     method: 'POST',
-    url: '/api/v1/attachments/presign',
-    body: {
-      entityType,
-      entityId,
-      fileName: prepared.name,
-      mimeType: prepared.type,
-      sizeBytes: prepared.size,
-    },
+    url: '/api/v1/attachments/upload',
+    body: form,
+    mapResponse: (d) => viewToAttachmentItem(d as AttachmentView),
   });
-  onProgress?.(0);
-  await putWithProgress(presign.data.uploadUrl, prepared, prepared.type, onProgress);
-  const confirmed = await apiRequest<AttachmentView>({
-    method: 'POST',
-    url: '/api/v1/attachments/confirm',
-    body: { storageKey: presign.data.storageKey },
-  });
-  return viewToAttachmentItem(confirmed.data);
+  onProgress?.(100);
+  return res.data;
 }
 
 /**

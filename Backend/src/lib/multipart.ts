@@ -2,10 +2,19 @@ import multer from 'multer';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { AppError } from '../errors.js';
 
-const memoryUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
-});
+const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
+const uploads = new Map<number, multer.Multer>();
+
+function uploaderFor(maxBytes: number): multer.Multer {
+  const cached = uploads.get(maxBytes);
+  if (cached) return cached;
+  const instance = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: maxBytes, files: 1 },
+  });
+  uploads.set(maxBytes, instance);
+  return instance;
+}
 
 function mapMulterError(error: unknown): AppError {
   if (error instanceof multer.MulterError) {
@@ -23,8 +32,8 @@ function mapMulterError(error: unknown): AppError {
   });
 }
 
-export function singleFile(field = 'file'): RequestHandler {
-  const upload = memoryUpload.single(field);
+export function singleFile(field = 'file', maxBytes = DEFAULT_MAX_BYTES): RequestHandler {
+  const upload = uploaderFor(maxBytes).single(field);
   return (req: Request, res: Response, next: NextFunction) => {
     upload(req, res, (error: unknown) => {
       if (error) {
