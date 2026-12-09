@@ -22,6 +22,17 @@ const TYPE_LABELS: Record<AccountType, string> = {
 
 const TYPE_ORDER: AccountType[] = ['asset', 'liability', 'equity', 'income', 'expense'];
 
+/** Formats digits with thousands separators as the user types (e.g. 1,000,000). */
+function formatAmountInput(raw: string): string {
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  const dot = cleaned.indexOf('.');
+  const intDigits = (dot === -1 ? cleaned : cleaned.slice(0, dot)).replace(/[^0-9]/g, '');
+  const dec = dot === -1 ? '' : cleaned.slice(dot + 1).replace(/[^0-9]/g, '').slice(0, 2);
+  const grouped = intDigits ? Number(intDigits).toLocaleString('en-US') : '';
+  if (dot !== -1) return `${grouped || '0'}.${dec}`;
+  return grouped;
+}
+
 export function ChartOfAccountsPage() {
   const { companyId, can } = useAuth();
   const qc = useQueryClient();
@@ -348,7 +359,7 @@ export function ChartOfAccountsPage() {
                         inputMode="decimal"
                         value={obAmounts[a.id] ?? ''}
                         onChange={(e) =>
-                          setObAmounts((m) => ({ ...m, [a.id]: e.target.value.replace(/[^0-9.,\s-]/g, '') }))
+                          setObAmounts((m) => ({ ...m, [a.id]: formatAmountInput(e.target.value) }))
                         }
                         placeholder="0"
                         className="w-full h-8 px-2 text-sm text-right tabular-nums bg-white border border-[#E2E8F0] rounded-[4px]"

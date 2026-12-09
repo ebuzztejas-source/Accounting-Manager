@@ -13,6 +13,7 @@ export interface AccountView {
   name: string;
   type: string;
   subtype: string | null;
+  balance?: string;
   parentId: string | null;
   systemKey: string | null;
   isSystem: boolean;
@@ -117,7 +118,13 @@ export async function listAccounts(
     conditions.push(`is_active = $${values.length}`);
   }
   const result = await query<AccountView>(
-    `SELECT ${columns} FROM accounts
+    `SELECT ${columns},
+            COALESCE((
+              SELECT SUM(d.debit - d.credit)
+                FROM ledger_daily d
+               WHERE d.company_id = accounts.company_id AND d.account_id = accounts.id
+            ), 0)::text AS balance
+       FROM accounts
       WHERE ${conditions.join(' AND ')}
       ORDER BY code, id`,
     values,

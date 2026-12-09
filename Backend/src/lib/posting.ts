@@ -2,7 +2,7 @@ import Decimal from 'decimal.js';
 import { AppError } from '../errors.js';
 import { query, pool, type Queryable } from '../db.js';
 import { createCompanyCache } from '../cache.js';
-import { listAccounts, type AccountView } from '../modules/accounts/accounts.service.js';
+import { listAccounts, accountsCache, type AccountView } from '../modules/accounts/accounts.service.js';
 
 export const reportsCache = createCompanyCache<unknown>({ ttl: 60_000 });
 
@@ -344,6 +344,7 @@ export async function postJournal(tx: Queryable, input: PostJournalInput): Promi
   );
 
   reportsCache.bumpVersion(input.companyId);
+  accountsCache.bumpVersion(input.companyId);
   return { entryId, entryNo };
 }
 

@@ -127,6 +127,7 @@ export interface BackendAccountView {
   description: string | null;
   createdAt: string;
   updatedAt: string;
+  balance?: string;
 }
 
 export function accountViewToAccount(v: BackendAccountView): Account {
@@ -137,7 +138,7 @@ export function accountViewToAccount(v: BackendAccountView): Account {
     name: v.name,
     type: v.type as Account['type'],
     subType: v.subtype ?? '',
-    balance: '0.00',
+    balance: v.balance ?? '0.00',
     active: v.isActive,
     system: v.isSystem,
   };
