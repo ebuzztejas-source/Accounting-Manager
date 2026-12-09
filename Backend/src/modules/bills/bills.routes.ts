@@ -3,6 +3,7 @@ import { authenticate, requireCompany, requirePermission } from '../../auth.js';
 import type { Queryable } from '../../db.js';
 import {
   createBillController,
+  deleteBillController,
   getBillController,
   listBillsController,
   patchBillController,
@@ -61,6 +62,13 @@ export function createBillsRouter(executor?: Queryable): express.Router {
     requireCompany(executor),
     requirePermission('void_document'),
     voidBillController,
+  );
+  router.delete(
+    '/bills/:id',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('edit_document'),
+    deleteBillController,
   );
   return router;
 }

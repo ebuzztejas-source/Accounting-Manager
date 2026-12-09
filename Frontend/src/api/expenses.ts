@@ -1,4 +1,4 @@
-import { apiRequest } from './client';
+import { apiRequest, ApiClientError } from './client';
 import { uploadPendingReceipt } from './attachments';
 import { assertPermission, mockDelay, paginateKeyset, throwNotFound } from './mock/helpers';
 import { appendAuditLog, mockDb, nextDocNumber } from './mock/store';
@@ -209,10 +209,15 @@ export async function saveExpense(companyId: string, payload: Partial<Expense> &
   return res.data;
 }
 
-export async function transitionExpenseStatus(id: string, nextStatus: VoucherStatus): Promise<Expense> {
+export async function transitionExpenseStatus(
+  id: string,
+  nextStatus: VoucherStatus,
+  reason?: string,
+): Promise<Expense> {
   const res = await apiRequest<Expense>({
     method: 'POST',
     url: `/api/v1/expenses/${id}/${nextStatus === 'void' ? 'void' : 'post'}`,
+    body: nextStatus === 'void' ? { reason: reason || 'Voided' } : undefined,
     mapResponse: (data) => expenseViewToExpense(data as BackendExpenseView),
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
@@ -245,6 +250,29 @@ export async function transitionExpenseStatus(id: string, nextStatus: VoucherSta
     },
   });
   return res.data;
+}
+
+export async function deleteExpense(id: string): Promise<void> {
+  await apiRequest<unknown>({
+    method: 'DELETE',
+    url: `/api/v1/expenses/${id}`,
+    mockHandler: async ({ role, requestId }) => {
+      await mockDelay();
+      assertPermission(role, 'edit_document', requestId);
+      const idx = mockDb.expenses.findIndex((e) => e.id === id);
+      if (idx < 0) throwNotFound('Expense', id, requestId);
+      if (mockDb.expenses[idx].status !== 'draft') {
+        throw new ApiClientError(409, {
+          code: 'CONFLICT',
+          message: 'Only draft expenses can be deleted.',
+          requestId,
+          layer: 'service',
+        });
+      }
+      mockDb.expenses.splice(idx, 1);
+      return { data: null };
+    },
+  });
 }
 
 export async function listCashVouchers(params: ListExpensesParams): Promise<{ items: CashVoucher[]; meta: PaginationMeta }> {
@@ -383,4 +411,27 @@ export async function transitionVoucherStatus(
     },
   });
   return res.data;
+}
+
+export async function deleteCashVoucher(id: string): Promise<void> {
+  await apiRequest<unknown>({
+    method: 'DELETE',
+    url: `/api/v1/cash-vouchers/${id}`,
+    mockHandler: async ({ role, requestId }) => {
+      await mockDelay();
+      assertPermission(role, 'edit_document', requestId);
+      const idx = mockDb.vouchers.findIndex((v) => v.id === id);
+      if (idx < 0) throwNotFound('Cash Voucher', id, requestId);
+      if (mockDb.vouchers[idx].status !== 'draft') {
+        throw new ApiClientError(409, {
+          code: 'CONFLICT',
+          message: 'Only draft cash vouchers can be deleted.',
+          requestId,
+          layer: 'service',
+        });
+      }
+      mockDb.vouchers.splice(idx, 1);
+      return { data: null };
+    },
+  });
 }

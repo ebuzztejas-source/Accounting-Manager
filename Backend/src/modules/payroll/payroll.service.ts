@@ -5,6 +5,7 @@ import { decodeCursor, encodeCursor, parseLimit } from '../../pagination.js';
 import { postJournal, reverseJournal } from '../../lib/posting.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import {
+  deleteDraftRecord,
   money,
   nextDocNumber,
   optionalText,
@@ -876,6 +877,24 @@ export async function voidRun(
       );
       return getRunRow(companyId, runId, client);
     },
+  );
+}
+
+export async function deleteRun(
+  companyId: string,
+  runId: string,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<void> {
+  requireUuid(runId, 'id');
+  await withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    (client) =>
+      deleteDraftRecord(client, {
+        table: 'payroll_runs',
+        label: 'payroll run',
+        companyId,
+        id: runId,
+      }),
   );
 }
 

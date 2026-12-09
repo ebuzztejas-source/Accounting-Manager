@@ -7,6 +7,7 @@ import { getSettings } from '../companies/companies.service.js';
 import { hasAttachment } from '../attachments/attachments.service.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import {
+  deleteDraftRecord,
   money,
   nextDocNumber,
   optionalText,
@@ -648,5 +649,24 @@ export async function voidExpense(
       );
       return getExpense(companyId, id, client);
     },
+  );
+}
+
+export async function deleteExpense(
+  companyId: string,
+  id: string,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<void> {
+  requireUuid(id, 'id');
+  await withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    (client) =>
+      deleteDraftRecord(client, {
+        table: 'expenses',
+        label: 'expense',
+        attachmentType: 'expense',
+        companyId,
+        id,
+      }),
   );
 }

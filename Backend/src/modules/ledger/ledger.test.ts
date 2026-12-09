@@ -591,6 +591,118 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('ledger feature', () => {
     expect(f.data).toHaveLength(2);
     expect(f.data.every((e: { sourceType: string }) => e.sourceType === 'manual')).toBe(true);
   });
+
+  it('supports draft journal create, edit, post, delete, and blocks deleting posted entries', async () => {
+    const company = await createTestCompany('owner');
+    const headers = await headersFor('owner', company.userId, company.companyId);
+    const cash = await accountIdByCode(company.companyId, '1010');
+    const sales = await accountIdByCode(company.companyId, '4000');
+
+    const createDraftRes = await requestApp(
+      app(),
+      '/api/v1/journal-entries',
+      jsonRequest(
+        {
+          date: '2026-06-01',
+          memo: 'Opening draft',
+          status: 'draft',
+          lines: balancedLines(cash, sales, '250.00'),
+        },
+        headers,
+      ),
+    );
+    expect(createDraftRes.status).toBe(201);
+    const draftBody = await createDraftRes.json();
+    const draftId = draftBody.data.id as string;
+    expect(draftBody.data.status).toBe('draft');
+
+    // Draft entry should NOT appear in the posted General Ledger for cash
+    const glDraftRes = await requestApp(
+      app(),
+      `/api/v1/ledger/accounts/${cash}`,
+      { headers },
+    );
+    expect(glDraftRes.status).toBe(200);
+    const glDraft = await glDraftRes.json();
+    expect(glDraft.data.lines).toHaveLength(0);
+
+    // Edit draft lines and memo
+    const patchRes = await requestApp(
+      app(),
+      `/api/v1/journal-entries/${draftId}`,
+      jsonRequest(
+        {
+          date: '2026-06-02',
+          memo: 'Edited opening draft',
+          lines: balancedLines(cash, sales, '500.00'),
+        },
+        headers,
+        'PATCH',
+      ),
+    );
+    expect(patchRes.status).toBe(200);
+    const patched = await patchRes.json();
+    expect(patched.data.memo).toBe('Edited opening draft');
+    expect(patched.data.totalDebit).toBe('500.00');
+
+    // Post the draft journal entry
+    const postRes = await requestApp(
+      app(),
+      `/api/v1/journal-entries/${draftId}/post`,
+      { method: 'POST', headers },
+    );
+    expect(postRes.status).toBe(200);
+    const posted = await postRes.json();
+    expect(posted.data.status).toBe('posted');
+
+    // Now it appears on GL and cannot be deleted or patched
+    const glPostedRes = await requestApp(
+      app(),
+      `/api/v1/ledger/accounts/${cash}`,
+      { headers },
+    );
+    const glPosted = await glPostedRes.json();
+    expect(glPosted.data.lines).toHaveLength(1);
+    expect(glPosted.data.lines[0].debit).toBe('500.00');
+
+    const deletePosted = await requestApp(
+      app(),
+      `/api/v1/journal-entries/${draftId}`,
+      { method: 'DELETE', headers },
+    );
+    expect(deletePosted.status).toBe(409);
+
+    // Create a second draft and delete it
+    const draft2Res = await requestApp(
+      app(),
+      '/api/v1/journal-entries',
+      jsonRequest(
+        {
+          date: '2026-06-03',
+          memo: 'Disposable draft',
+          status: 'draft',
+          lines: balancedLines(cash, sales, '10.00'),
+        },
+        headers,
+      ),
+    );
+    expect(draft2Res.status).toBe(201);
+    const draft2Id = (await draft2Res.json()).data.id as string;
+
+    const delRes = await requestApp(
+      app(),
+      `/api/v1/journal-entries/${draft2Id}`,
+      { method: 'DELETE', headers },
+    );
+    expect(delRes.status).toBe(200);
+
+    const afterDel = await requestApp(
+      app(),
+      `/api/v1/journal-entries/${draft2Id}`,
+      { headers },
+    );
+    expect(afterDel.status).toBe(404);
+  });
 });
 
 function mulberry32(seed: number): () => number {

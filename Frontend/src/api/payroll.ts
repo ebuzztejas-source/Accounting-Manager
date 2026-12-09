@@ -452,6 +452,29 @@ export async function voidPayrollRun(id: string, reason: string): Promise<Payrol
   return res.data;
 }
 
+export async function deletePayrollRun(id: string): Promise<void> {
+  await apiRequest<unknown>({
+    method: 'DELETE',
+    url: `/api/v1/payroll/runs/${id}`,
+    mockHandler: async ({ role, requestId }) => {
+      await mockDelay();
+      assertPermission(role, 'manage_payroll', requestId);
+      const idx = mockDb.payrollRuns.findIndex((r) => r.id === id);
+      if (idx < 0) throwNotFound('PayrollRun', id, requestId);
+      if (mockDb.payrollRuns[idx].status !== 'draft') {
+        throw new ApiClientError(409, {
+          code: 'CONFLICT',
+          message: 'Only draft payroll runs can be deleted.',
+          requestId,
+          layer: 'service',
+        });
+      }
+      mockDb.payrollRuns.splice(idx, 1);
+      return { data: null };
+    },
+  });
+}
+
 export interface PayslipData {
   run: PayrollRun;
   employee: { employeeNo: string; fullName: string; jobTitle?: string | null; department?: string | null; nidaNo?: string | null; tin?: string | null; nssfNo?: string | null; bankName?: string | null; bankAccount?: string | null };

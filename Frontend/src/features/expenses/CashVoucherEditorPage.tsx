@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CreditCard, Download, Printer } from 'lucide-react';
-import { getCashVoucher, saveCashVoucher, transitionVoucherStatus } from '../../api/expenses';
+import { Check, CreditCard, Download, Printer, Trash2 } from 'lucide-react';
+import { getAttachmentDownloadUrl, listEntityAttachments } from '../../api/attachments';
+import { deleteCashVoucher, getCashVoucher, saveCashVoucher, transitionVoucherStatus } from '../../api/expenses';
 import { openDocumentPdf } from '../../api/exports';
 import { isModuleMocked } from '../../api/client';
 import type { AttachmentItem } from '../../api/types';
@@ -45,8 +46,10 @@ export function CashVoucherEditorPage() {
   const [projectName, setProjectName] = useState('');
   const [siteId, setSiteId] = useState('');
   const [siteName, setSiteName] = useState('');
-  const [accountId, setAccountId] = useState('acc-5200');
-  const [accountName, setAccountName] = useState('Site Office, Safety & Utilities');
+  const [accountId, setAccountId] = useState(() => (isModuleMocked('cash-vouchers') ? 'acc-5200' : ''));
+  const [accountName, setAccountName] = useState(() =>
+    isModuleMocked('cash-vouchers') ? 'Site Office, Safety & Utilities' : ''
+  );
   const [paidFromAccountId, setPaidFromAccountId] = useState('');
   const [purpose, setPurpose] = useState('');
   const [amount, setAmount] = useState('0.00');
@@ -56,6 +59,14 @@ export function CashVoucherEditorPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<unknown>(null);
   const [confirmApprove, setConfirmApprove] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [confirmVoidOpen, setConfirmVoidOpen] = useState(false);
+
+  const { data: serverAttachments = [] } = useQuery({
+    queryKey: ['attachments', 'cash_voucher', id],
+    queryFn: () => listEntityAttachments('cash_voucher', id!),
+    enabled: !isNew && !!id && !isModuleMocked('cash-vouchers'),
+  });
 
   useEffect(() => {
     if (existing) {
@@ -76,7 +87,19 @@ export function CashVoucherEditorPage() {
     }
   }, [existing]);
 
+  useEffect(() => {
+    if (!existing || receipt || dirty || serverAttachments.length === 0) return;
+    const first = serverAttachments[0];
+    setReceipt(first);
+    if (first.mimeType.startsWith('image/')) {
+      getAttachmentDownloadUrl(first.id)
+        .then((url) => setReceipt((prev) => (prev?.id === first.id ? { ...prev, previewUrl: url } : prev)))
+        .catch(() => undefined);
+    }
+  }, [existing, receipt, dirty, serverAttachments]);
+
   const isLocked = existing !== undefined && existing.status !== 'draft';
+  const accountsLocked = existing !== undefined && (existing.status === 'paid' || existing.status === 'void');
 
   const handleSave = async () => {
     setFormError(null);
@@ -113,27 +136,75 @@ export function CashVoucherEditorPage() {
     }
   };
 
-  const handleTransition = async (status: 'approved' | 'paid') => {
+  const handleTransition = async (status: 'approved' | 'paid' | 'void') => {
     if (!existing) return;
+    if (status === 'approved' && (!payeeName.trim() || !projectId || !purpose.trim())) {
+      setFormError(new Error('Payee name, project, and purpose are required.'));
+      setConfirmApprove(false);
+      return;
+    }
     if (status === 'paid' && (!accountId || !paidFromAccountId)) {
       setFormError(new Error('Select the expense account and paid-from account before paying.'));
       return;
     }
     setSaving(true);
+    setFormError(null);
     try {
+      if (status === 'approved' && dirty) {
+        await saveCashVoucher(companyId || 'comp-mlima', {
+          id: existing.id,
+          date,
+          payeeName,
+          projectId,
+          projectName,
+          siteId: siteId || undefined,
+          siteName: siteName || undefined,
+          accountId,
+          accountName,
+          purpose,
+          amount,
+          notes,
+          receiptAttachment: receipt,
+        });
+      }
       await transitionVoucherStatus(
         existing.id,
         status,
         status === 'paid' ? { expenseAccountId: accountId, paidFromAccountId } : undefined,
       );
+      setDirty(false);
       await qc.invalidateQueries({ queryKey: ['cash-voucher', existing.id] });
       await qc.invalidateQueries({ queryKey: ['cash-vouchers'] });
-      pushToast({ title: `Voucher ${status}`, message: existing.number, variant: 'success' });
+      pushToast({
+        title: `Voucher ${status}`,
+        message: existing.number,
+        variant: status === 'void' ? 'info' : 'success',
+      });
       setConfirmApprove(false);
+      setConfirmVoidOpen(false);
     } catch (err) {
       setFormError(err);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!existing) return;
+    setSaving(true);
+    setFormError(null);
+    try {
+      await deleteCashVoucher(existing.id);
+      setDirty(false);
+      await qc.invalidateQueries({ queryKey: ['cash-vouchers'] });
+      qc.removeQueries({ queryKey: ['cash-voucher', existing.id] });
+      pushToast({ title: 'Cash voucher draft deleted', message: existing.number, variant: 'info' });
+      deferredNavigate('/cash-vouchers', { replace: true });
+    } catch (err) {
+      setFormError(err);
+    } finally {
+      setSaving(false);
+      setConfirmDeleteOpen(false);
     }
   };
 
@@ -173,6 +244,27 @@ export function CashVoucherEditorPage() {
               >
                 <Download className="w-4 h-4" />
                 PDF
+              </button>
+            )}
+            {!isNew && existing?.status === 'draft' && can('edit_document') && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete
+              </button>
+            )}
+            {existing && existing.status === 'approved' && can('void_document') && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmVoidOpen(true)}
+                className="h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
+              >
+                Void
               </button>
             )}
             {existing && existing.status === 'draft' && can('approve_voucher') && (
@@ -280,7 +372,7 @@ export function CashVoucherEditorPage() {
               id="cv-account"
               label="Expense Account"
               filterTypes={['expense']}
-              disabled={isLocked}
+              disabled={accountsLocked}
               value={accountId}
               onChange={(acc) => {
                 setAccountId(acc?.id ?? '');
@@ -293,7 +385,7 @@ export function CashVoucherEditorPage() {
               label="Paid From"
               filterTypes={['asset']}
               filterSubtypes={['cash', 'bank']}
-              disabled={isLocked}
+              disabled={accountsLocked}
               value={paidFromAccountId}
               onChange={(acc) => {
                 setPaidFromAccountId(acc?.id ?? '');
@@ -382,6 +474,28 @@ export function CashVoucherEditorPage() {
         loading={saving}
         onConfirm={() => handleTransition('approved')}
         onCancel={() => setConfirmApprove(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete draft cash voucher?"
+        description="This permanently deletes the draft cash voucher and cannot be undone."
+        confirmLabel="Delete Draft"
+        tone="danger"
+        loading={saving}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmVoidOpen}
+        title="Void approved cash voucher?"
+        description="Voiding marks this voucher void so it can no longer be disbursed."
+        confirmLabel="Void Voucher"
+        tone="danger"
+        loading={saving}
+        onConfirm={() => handleTransition('void')}
+        onCancel={() => setConfirmVoidOpen(false)}
       />
     </div>
   );

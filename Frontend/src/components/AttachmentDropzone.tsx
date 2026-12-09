@@ -76,7 +76,7 @@ export function AttachmentDropzone({
       {value ? (
         <div className="border border-[#E2E8F0] rounded-[6px] bg-white p-3 flex items-center gap-4">
           <div className="w-16 h-20 rounded border border-[#E2E8F0] bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center">
-            {value.mimeType.startsWith('image/') ? (
+            {value.mimeType.startsWith('image/') && value.previewUrl ? (
               <img src={value.previewUrl} alt={value.fileName} className="w-full h-full object-cover" />
             ) : (
               <FileText className="w-6 h-6 text-[#1E5AA8]" />

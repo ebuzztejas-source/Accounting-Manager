@@ -53,6 +53,7 @@ export interface PostJournalInput {
   siteId?: string | null;
   reversesEntryId?: string | null;
   userId?: string | null;
+  status?: 'draft' | 'posted';
   lines: JournalLineInput[];
 }
 
@@ -246,81 +247,12 @@ export async function normalizeJournalLines(
   return lines;
 }
 
-export async function postJournal(tx: Queryable, input: PostJournalInput): Promise<PostedEntry> {
-  if (!uuidPattern.test(input.companyId)) {
-    throw new AppError('VALIDATION_ERROR', 'A valid company id is required.', {
-      layer: 'route/validation',
-    });
-  }
-  if (typeof input.date !== 'string' || !datePattern.test(input.date)) {
-    throw new AppError('VALIDATION_ERROR', 'date must be an ISO date (YYYY-MM-DD).', {
-      layer: 'route/validation',
-    });
-  }
-  if (!sourceTypes.has(input.sourceType)) {
-    throw new AppError('VALIDATION_ERROR', 'sourceType is not supported.', {
-      layer: 'route/validation',
-    });
-  }
-  if (!Array.isArray(input.lines) || input.lines.length < 2) {
-    throw new AppError('VALIDATION_ERROR', 'A journal entry needs at least two lines.', {
-      layer: 'route/validation',
-    });
-  }
-
-  const lines = await normalizeJournalLines(input.companyId, input.lines, tx);
-  let totalDebit = new Decimal(0);
-  let totalCredit = new Decimal(0);
-  for (const line of lines) {
-    totalDebit = totalDebit.plus(line.debit);
-    totalCredit = totalCredit.plus(line.credit);
-  }
-  if (!totalDebit.equals(totalCredit)) {
-    throw new AppError('UNBALANCED', 'Journal entry debits must equal credits.', {
-      details: { debit: totalDebit.toFixed(2), credit: totalCredit.toFixed(2) },
-      layer: 'service',
-    });
-  }
-
-  const sequence = await query<{ no: string }>(
-    `SELECT next_doc_number($1, 'journal', 'JE', $2::date) AS no`,
-    [input.companyId, input.date],
-    tx,
-  );
-  const entryNo = sequence.rows[0]?.no;
-  if (!entryNo) {
-    throw new AppError('INTERNAL', 'The journal entry number could not be generated.', {
-      layer: 'repository/SQL',
-    });
-  }
-
-  const entry = await query<{ id: string }>(
-    `INSERT INTO journal_entries
-       (company_id, entry_no, entry_date, memo, source_type, source_id,
-        project_id, site_id, reverses_entry_id, created_by)
-     VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10)
-     RETURNING id`,
-    [
-      input.companyId,
-      entryNo,
-      input.date,
-      optionalText(input.memo, 'memo', 2000),
-      input.sourceType,
-      optionalUuid(input.sourceId, 'sourceId'),
-      optionalUuid(input.projectId, 'projectId'),
-      optionalUuid(input.siteId, 'siteId'),
-      optionalUuid(input.reversesEntryId, 'reversesEntryId'),
-      optionalUuid(input.userId, 'userId'),
-    ],
-    tx,
-  );
-  const entryId = entry.rows[0]?.id;
-  if (!entryId) {
-    throw new AppError('INTERNAL', 'The journal entry could not be created.', {
-      layer: 'repository/SQL',
-    });
-  }
-
+export async function insertJournalLines(
+  tx: Queryable,
+  entryId: string,
+  lines: NormalizedJournalLine[],
+): Promise<void> {
+  if (lines.length === 0) return;
   const params: unknown[] = [entryId];
   const tuples = lines.map((line, index) => {
     const base = 2 + index * 7;
@@ -342,9 +274,182 @@ export async function postJournal(tx: Queryable, input: PostJournalInput): Promi
     params,
     tx,
   );
+}
 
-  reportsCache.bumpVersion(input.companyId);
-  accountsCache.bumpVersion(input.companyId);
+export async function postJournal(tx: Queryable, input: PostJournalInput): Promise<PostedEntry> {
+  const status = input.status ?? 'posted';
+  if (!uuidPattern.test(input.companyId)) {
+    throw new AppError('VALIDATION_ERROR', 'A valid company id is required.', {
+      layer: 'route/validation',
+    });
+  }
+  if (typeof input.date !== 'string' || !datePattern.test(input.date)) {
+    throw new AppError('VALIDATION_ERROR', 'date must be an ISO date (YYYY-MM-DD).', {
+      layer: 'route/validation',
+    });
+  }
+  if (!sourceTypes.has(input.sourceType)) {
+    throw new AppError('VALIDATION_ERROR', 'sourceType is not supported.', {
+      layer: 'route/validation',
+    });
+  }
+  const minLines = status === 'draft' ? 1 : 2;
+  if (!Array.isArray(input.lines) || input.lines.length < minLines) {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      status === 'draft'
+        ? 'At least one journal line is required.'
+        : 'A journal entry needs at least two lines.',
+      { layer: 'route/validation' },
+    );
+  }
+
+  const lines = await normalizeJournalLines(input.companyId, input.lines, tx);
+  let totalDebit = new Decimal(0);
+  let totalCredit = new Decimal(0);
+  for (const line of lines) {
+    totalDebit = totalDebit.plus(line.debit);
+    totalCredit = totalCredit.plus(line.credit);
+  }
+  if (status === 'posted' && !totalDebit.equals(totalCredit)) {
+    throw new AppError('UNBALANCED', 'Journal entry debits must equal credits.', {
+      details: { debit: totalDebit.toFixed(2), credit: totalCredit.toFixed(2) },
+      layer: 'service',
+    });
+  }
+
+  let entryNo: string;
+  if (status === 'draft') {
+    const draftId = await query<{ no: string }>(
+      `SELECT 'DRAFT-' || gen_random_uuid()::text AS no`,
+      [],
+      tx,
+    );
+    entryNo = draftId.rows[0]!.no;
+  } else {
+    const sequence = await query<{ no: string }>(
+      `SELECT next_doc_number($1, 'journal', 'JE', $2::date) AS no`,
+      [input.companyId, input.date],
+      tx,
+    );
+    const no = sequence.rows[0]?.no;
+    if (!no) {
+      throw new AppError('INTERNAL', 'The journal entry number could not be generated.', {
+        layer: 'repository/SQL',
+      });
+    }
+    entryNo = no;
+  }
+
+  const entry = await query<{ id: string }>(
+    `INSERT INTO journal_entries
+       (company_id, entry_no, entry_date, memo, source_type, source_id,
+        project_id, site_id, status, reverses_entry_id, created_by)
+     VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9, $10, $11)
+     RETURNING id`,
+    [
+      input.companyId,
+      entryNo,
+      input.date,
+      optionalText(input.memo, 'memo', 2000),
+      input.sourceType,
+      optionalUuid(input.sourceId, 'sourceId'),
+      optionalUuid(input.projectId, 'projectId'),
+      optionalUuid(input.siteId, 'siteId'),
+      status,
+      optionalUuid(input.reversesEntryId, 'reversesEntryId'),
+      optionalUuid(input.userId, 'userId'),
+    ],
+    tx,
+  );
+  const entryId = entry.rows[0]?.id;
+  if (!entryId) {
+    throw new AppError('INTERNAL', 'The journal entry could not be created.', {
+      layer: 'repository/SQL',
+    });
+  }
+
+  await insertJournalLines(tx, entryId, lines);
+
+  if (status === 'posted') {
+    reportsCache.bumpVersion(input.companyId);
+    accountsCache.bumpVersion(input.companyId);
+  }
+  return { entryId, entryNo };
+}
+
+export async function postDraftJournal(
+  tx: Queryable,
+  companyId: string,
+  entryId: string,
+): Promise<PostedEntry> {
+  const existing = await query<{
+    id: string;
+    status: string;
+    entryDate: string;
+  }>(
+    `SELECT id, status, entry_date::text AS "entryDate"
+       FROM journal_entries WHERE id = $1 AND company_id = $2 FOR UPDATE`,
+    [entryId, companyId],
+    tx,
+  );
+  const entry = existing.rows[0];
+  if (!entry) {
+    throw new AppError('NOT_FOUND', 'The journal entry was not found.', {
+      layer: 'repository/SQL',
+    });
+  }
+  if (entry.status !== 'draft') {
+    throw new AppError('CONFLICT', 'Only draft journal entries can be posted.', {
+      details: { status: entry.status },
+      layer: 'service',
+    });
+  }
+  const totals = await query<{
+    lineCount: number;
+    debit: string;
+    credit: string;
+  }>(
+    `SELECT COUNT(*)::int AS "lineCount",
+            COALESCE(SUM(debit), 0)::text AS debit,
+            COALESCE(SUM(credit), 0)::text AS credit
+       FROM journal_lines WHERE entry_id = $1`,
+    [entryId],
+    tx,
+  );
+  const row = totals.rows[0];
+  if (!row || row.lineCount < 2) {
+    throw new AppError('VALIDATION_ERROR', 'A journal entry needs at least two lines.', {
+      layer: 'service',
+    });
+  }
+  const debit = new Decimal(row.debit);
+  const credit = new Decimal(row.credit);
+  if (!debit.equals(credit) || debit.isZero()) {
+    throw new AppError('UNBALANCED', 'Journal entry debits must equal credits.', {
+      details: { debit: debit.toFixed(2), credit: credit.toFixed(2) },
+      layer: 'service',
+    });
+  }
+  const sequence = await query<{ no: string }>(
+    `SELECT next_doc_number($1, 'journal', 'JE', $2::date) AS no`,
+    [companyId, entry.entryDate],
+    tx,
+  );
+  const entryNo = sequence.rows[0]?.no;
+  if (!entryNo) {
+    throw new AppError('INTERNAL', 'The journal entry number could not be generated.', {
+      layer: 'repository/SQL',
+    });
+  }
+  await query(
+    `UPDATE journal_entries SET entry_no = $3, status = 'posted'
+      WHERE id = $1 AND company_id = $2`,
+    [entryId, companyId, entryNo],
+    tx,
+  );
+  reportsCache.bumpVersion(companyId);
+  accountsCache.bumpVersion(companyId);
   return { entryId, entryNo };
 }
 

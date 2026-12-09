@@ -11,6 +11,7 @@ import {
   type ExpenseInput,
 } from '../expenses/expenses.service.js';
 import {
+  deleteDraftRecord,
   money,
   nextDocNumber,
   optionalText,
@@ -500,4 +501,23 @@ export async function voidVoucher(
 ): Promise<VoucherView> {
   requireUuid(id, 'id');
   return transitionVoucher(companyId, id, ['draft', 'approved'], 'void', metadata);
+}
+
+export async function deleteVoucher(
+  companyId: string,
+  id: string,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<void> {
+  requireUuid(id, 'id');
+  await withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    (client) =>
+      deleteDraftRecord(client, {
+        table: 'cash_vouchers',
+        label: 'cash voucher',
+        attachmentType: 'cash_voucher',
+        companyId,
+        id,
+      }),
+  );
 }

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CreditCard, Download, Printer } from 'lucide-react';
-import { checkDuplicateSupplierBillNumber, getBill, saveBill, voidBill } from '../../api/purchases';
+import { AlertTriangle, CreditCard, Download, Printer, Trash2 } from 'lucide-react';
+import { getAttachmentDownloadUrl, listEntityAttachments } from '../../api/attachments';
+import { checkDuplicateSupplierBillNumber, deleteBill, getBill, saveBill, voidBill } from '../../api/purchases';
 import { openDocumentPdf } from '../../api/exports';
 import { isModuleMocked } from '../../api/client';
 import type { AttachmentItem, Bill, LineItem } from '../../api/types';
@@ -61,7 +62,14 @@ export function BillEditorPage() {
   const [formError, setFormError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [confirmPostOpen, setConfirmPostOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
+
+  const { data: serverAttachments = [] } = useQuery({
+    queryKey: ['attachments', 'bill', id],
+    queryFn: () => listEntityAttachments('bill', id!),
+    enabled: !isNew && !!id && !isModuleMocked('bills'),
+  });
 
   useEffect(() => {
     if (existing) {
@@ -82,6 +90,17 @@ export function BillEditorPage() {
       setDirty(false);
     }
   }, [existing]);
+
+  useEffect(() => {
+    if (!existing || receiptAttachment || dirty || serverAttachments.length === 0) return;
+    const first = serverAttachments[0];
+    setReceiptAttachment(first);
+    if (first.mimeType.startsWith('image/')) {
+      getAttachmentDownloadUrl(first.id)
+        .then((url) => setReceiptAttachment((prev) => (prev?.id === first.id ? { ...prev, previewUrl: url } : prev)))
+        .catch(() => undefined);
+    }
+  }, [existing, receiptAttachment, dirty, serverAttachments]);
 
   const duplicateBill = useMemo(
     () =>
@@ -170,6 +189,24 @@ export function BillEditorPage() {
     }
   };
 
+  const handleDelete = async () => {
+    if (!existing) return;
+    setSaving(true);
+    try {
+      await deleteBill(existing.id);
+      setDirty(false);
+      await qc.invalidateQueries({ queryKey: ['bills'] });
+      qc.removeQueries({ queryKey: ['bill', existing.id] });
+      pushToast({ title: 'Bill draft deleted', message: existing.number, variant: 'info' });
+      deferredNavigate('/purchases/bills', { replace: true });
+    } catch (err) {
+      setFormError(err);
+    } finally {
+      setSaving(false);
+      setConfirmDeleteOpen(false);
+    }
+  };
+
   if (!isNew && isLoading) return <Skeleton className="h-96 w-full" />;
   if (!isNew && error) return <ErrorBanner error={error} onRetry={() => refetch()} />;
 
@@ -220,7 +257,18 @@ export function BillEditorPage() {
                 Pay Supplier
               </button>
             )}
-            {existing && existing.status !== 'void' && can('void_document') && (
+            {!isNew && existing?.status === 'draft' && can('edit_document') && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete
+              </button>
+            )}
+            {existing && existing.status !== 'draft' && existing.status !== 'void' && can('void_document') && (
               <button
                 type="button"
                 onClick={() => setVoidOpen(true)}
@@ -278,12 +326,16 @@ export function BillEditorPage() {
                 />
               </div>
               <div className="border border-[#E2E8F0] rounded-[6px] bg-slate-50 p-2 flex items-center justify-center min-h-[120px]">
-                {receiptAttachment ? (
+                {receiptAttachment && receiptAttachment.mimeType.startsWith('image/') && receiptAttachment.previewUrl ? (
                   <img
                     src={receiptAttachment.previewUrl}
                     alt={receiptAttachment.fileName}
                     className="max-h-40 object-contain rounded"
                   />
+                ) : receiptAttachment ? (
+                  <span className="text-xs text-[#0F172A] font-medium truncate max-w-full px-2">
+                    {receiptAttachment.fileName}
+                  </span>
                 ) : (
                   <span className="text-xs text-[#64748B]">Receipt preview appears here</span>
                 )}
@@ -471,6 +523,17 @@ export function BillEditorPage() {
         loading={saving}
         onConfirm={handleVoid}
         onCancel={() => setVoidOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete draft supplier bill?"
+        description="This permanently deletes the draft bill and cannot be undone."
+        confirmLabel="Delete Draft"
+        tone="danger"
+        loading={saving}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDeleteOpen(false)}
       />
     </div>
   );

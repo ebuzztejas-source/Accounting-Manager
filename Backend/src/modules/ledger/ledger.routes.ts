@@ -5,8 +5,11 @@ import {
   accountLedgerController,
   contactLedgerController,
   createJournalEntryController,
+  deleteJournalEntryController,
   getJournalEntryController,
   listJournalEntriesController,
+  patchJournalEntryController,
+  postJournalEntryController,
   postOpeningBalancesController,
   projectLedgerController,
   reverseJournalEntryController,
@@ -35,6 +38,27 @@ export function createLedgerRouter(executor?: Queryable): express.Router {
     requireCompany(executor),
     requirePermission('view_data'),
     getJournalEntryController,
+  );
+  router.patch(
+    '/journal-entries/:id',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('edit_journal'),
+    patchJournalEntryController,
+  );
+  router.post(
+    '/journal-entries/:id/post',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('post_document'),
+    postJournalEntryController,
+  );
+  router.delete(
+    '/journal-entries/:id',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('edit_journal'),
+    deleteJournalEntryController,
   );
   router.post(
     '/journal-entries/:id/reverse',

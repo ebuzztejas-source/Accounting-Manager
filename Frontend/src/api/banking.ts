@@ -137,9 +137,35 @@ export async function createBankTransfer(
         id: `trf-${Date.now()}`,
         companyId,
         number: `TRF-2026-${String(mockDb.bankTransfers.length + 1).padStart(3, '0')}`,
+        status: 'posted',
       };
       mockDb.bankTransfers.unshift(created);
       return { data: created };
+    },
+  });
+  return res.data;
+}
+
+export async function voidBankTransfer(id: string, reason: string): Promise<BankTransfer> {
+  const res = await apiRequest<BankTransfer>({
+    method: 'POST',
+    url: `/api/v1/bank-transfers/${id}/void`,
+    body: { reason },
+    mapResponse: (data) => transferViewToBankTransfer(data as unknown as BackendTransferView),
+    mockHandler: async ({ role, requestId }) => {
+      await mockDelay();
+      assertPermission(role, 'void_document', requestId);
+      const trf = mockDb.bankTransfers.find((t) => t.id === id);
+      if (!trf) throwNotFound('BankTransfer', id, requestId);
+      if (trf.status === 'void') {
+        throwValidationError('Bank transfer is already void.', requestId);
+      }
+      const fromAcc = mockDb.bankAccounts.find((b) => b.id === trf.fromAccountId);
+      const toAcc = mockDb.bankAccounts.find((b) => b.id === trf.toAccountId);
+      if (fromAcc) fromAcc.ledgerBalance = (Number(fromAcc.ledgerBalance) + Number(trf.amount)).toFixed(2);
+      if (toAcc) toAcc.ledgerBalance = (Number(toAcc.ledgerBalance) - Number(trf.amount)).toFixed(2);
+      trf.status = 'void';
+      return { data: { ...trf } };
     },
   });
   return res.data;

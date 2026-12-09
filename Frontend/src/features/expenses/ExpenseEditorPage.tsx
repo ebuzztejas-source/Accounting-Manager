@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, CreditCard, Printer } from 'lucide-react';
-import { getExpense, saveExpense, transitionExpenseStatus } from '../../api/expenses';
+import { Check, CreditCard, Printer, Trash2 } from 'lucide-react';
+import { getAttachmentDownloadUrl, listEntityAttachments } from '../../api/attachments';
+import { isModuleMocked } from '../../api/client';
+import { deleteExpense, getExpense, saveExpense, transitionExpenseStatus } from '../../api/expenses';
 import type { AttachmentItem } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AccountPicker } from '../../components/AccountPicker';
@@ -14,6 +16,7 @@ import { MoneyInput } from '../../components/MoneyInput';
 import { PageHeader } from '../../components/PageHeader';
 import { PrintLetterhead } from '../../components/PrintLetterhead';
 import { ProjectSitePicker } from '../../components/ProjectSitePicker';
+import { ReasonDialog } from '../../components/ReasonDialog';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusChip } from '../../components/StatusChip';
 import { Stepper } from '../../components/Stepper';
@@ -43,8 +46,10 @@ export function ExpenseEditorPage() {
   const [projectName, setProjectName] = useState('');
   const [siteId, setSiteId] = useState('');
   const [siteName, setSiteName] = useState('');
-  const [accountId, setAccountId] = useState('acc-5200');
-  const [accountName, setAccountName] = useState('Site Office, Safety & Utilities');
+  const [accountId, setAccountId] = useState(() => (isModuleMocked('expenses') ? 'acc-5200' : ''));
+  const [accountName, setAccountName] = useState(() =>
+    isModuleMocked('expenses') ? 'Site Office, Safety & Utilities' : ''
+  );
   const [paidFromAccountId, setPaidFromAccountId] = useState('');
   const [description, setDescription] = useState('');
   const [subtotal, setSubtotal] = useState('0.00');
@@ -55,6 +60,14 @@ export function ExpenseEditorPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<unknown>(null);
   const [confirmApprove, setConfirmApprove] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [voidOpen, setVoidOpen] = useState(false);
+
+  const { data: serverAttachments = [] } = useQuery({
+    queryKey: ['attachments', 'expense', id],
+    queryFn: () => listEntityAttachments('expense', id!),
+    enabled: !isNew && !!id && !isModuleMocked('expenses'),
+  });
 
   useEffect(() => {
     if (existing) {
@@ -76,14 +89,25 @@ export function ExpenseEditorPage() {
     }
   }, [existing]);
 
+  useEffect(() => {
+    if (!existing || receipt || dirty || serverAttachments.length === 0) return;
+    const first = serverAttachments[0];
+    setReceipt(first);
+    if (first.mimeType.startsWith('image/')) {
+      getAttachmentDownloadUrl(first.id)
+        .then((url) => setReceipt((prev) => (prev?.id === first.id ? { ...prev, previewUrl: url } : prev)))
+        .catch(() => undefined);
+    }
+  }, [existing, receipt, dirty, serverAttachments]);
+
   const vatAmount = includeVat ? mulMoney(subtotal, '0.18') : '0.00';
   const total = sumMoney([subtotal, vatAmount]);
   const isLocked = existing !== undefined && existing.status !== 'draft';
 
   const handleSave = async () => {
     setFormError(null);
-    if (!supplierName.trim() || !projectId || !description.trim() || !paidFromAccountId) {
-      setFormError(new Error('Payee, project, description, and paid-from account are required.'));
+    if (!supplierName.trim() || !projectId || !accountId || !description.trim() || !paidFromAccountId) {
+      setFormError(new Error('Payee, project, expense account, description, and paid-from account are required.'));
       return;
     }
     setSaving(true);
@@ -118,20 +142,66 @@ export function ExpenseEditorPage() {
     }
   };
 
-  const handleTransition = async (status: 'approved' | 'paid') => {
+  const handleTransition = async (status: 'approved' | 'paid' | 'void', reason?: string) => {
     if (!existing) return;
+    if (status === 'approved' && (!supplierName.trim() || !projectId || !accountId || !description.trim() || !paidFromAccountId)) {
+      setFormError(new Error('Payee, project, expense account, description, and paid-from account are required.'));
+      setConfirmApprove(false);
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
-      await transitionExpenseStatus(existing.id, status);
+      if (status === 'approved' && dirty) {
+        await saveExpense(companyId || 'comp-mlima', {
+          id: existing.id,
+          date,
+          supplierName,
+          projectId,
+          projectName,
+          siteId: siteId || undefined,
+          siteName: siteName || undefined,
+          accountId,
+          accountName,
+          paidFromAccountId,
+          description,
+          subtotal,
+          vatAmount,
+          total,
+          notes,
+          receiptAttachment: receipt,
+        });
+        setDirty(false);
+      }
+      await transitionExpenseStatus(existing.id, status, reason);
       await qc.invalidateQueries({ queryKey: ['expense', existing.id] });
       await qc.invalidateQueries({ queryKey: ['expenses'] });
-      pushToast({ title: `Expense ${status}`, message: existing.number, variant: 'success' });
+      pushToast({ title: `Expense ${status}`, message: existing.number, variant: status === 'void' ? 'info' : 'success' });
       setConfirmApprove(false);
+      setVoidOpen(false);
     } catch (err) {
       setFormError(err);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!existing) return;
+    setSaving(true);
+    setFormError(null);
+    try {
+      await deleteExpense(existing.id);
+      setDirty(false);
+      await qc.invalidateQueries({ queryKey: ['expenses'] });
+      qc.removeQueries({ queryKey: ['expense', existing.id] });
+      pushToast({ title: 'Expense draft deleted', message: existing.number, variant: 'info' });
+      deferredNavigate('/expenses', { replace: true });
+    } catch (err) {
+      setFormError(err);
+    } finally {
+      setSaving(false);
+      setConfirmDeleteOpen(false);
     }
   };
 
@@ -159,6 +229,27 @@ export function ExpenseEditorPage() {
               <Printer className="w-4 h-4" />
               Print Voucher
             </button>
+            {!isNew && existing?.status === 'draft' && can('edit_document') && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete
+              </button>
+            )}
+            {existing && existing.status !== 'draft' && existing.status !== 'void' && can('void_document') && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setVoidOpen(true)}
+                className="h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
+              >
+                Void
+              </button>
+            )}
             {existing && existing.status === 'draft' && can('approve_voucher') && (
               <button
                 type="button"
@@ -387,6 +478,26 @@ export function ExpenseEditorPage() {
         loading={saving}
         onConfirm={() => handleTransition('approved')}
         onCancel={() => setConfirmApprove(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete draft expense?"
+        description="This permanently deletes the draft expense and cannot be undone."
+        confirmLabel="Delete Draft"
+        tone="danger"
+        loading={saving}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
+
+      <ReasonDialog
+        open={voidOpen}
+        title="Void expense"
+        description="Voiding reverses any posted accounting entries for this expense."
+        loading={saving}
+        onConfirm={(reason) => handleTransition('void', reason)}
+        onCancel={() => setVoidOpen(false)}
       />
     </div>
   );

@@ -7,6 +7,7 @@ import { getSettings } from '../companies/companies.service.js';
 import { hasAttachment } from '../attachments/attachments.service.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import {
+  deleteDraftRecord,
   getDocPrefixes,
   insertDocumentItems,
   ledgerAmount,
@@ -673,6 +674,25 @@ export async function voidBill(
       );
       return getBill(companyId, id, client);
     },
+  );
+}
+
+export async function deleteBill(
+  companyId: string,
+  id: string,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<void> {
+  requireUuid(id, 'id');
+  await withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    (client) =>
+      deleteDraftRecord(client, {
+        table: 'bills',
+        label: 'bill',
+        attachmentType: 'bill',
+        companyId,
+        id,
+      }),
   );
 }
 

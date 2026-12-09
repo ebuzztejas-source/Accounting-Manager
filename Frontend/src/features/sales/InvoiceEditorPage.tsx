@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CreditCard, Download, Printer } from 'lucide-react';
-import { getInvoice, saveInvoice, voidInvoice } from '../../api/sales';
+import { CreditCard, Download, Printer, Trash2 } from 'lucide-react';
+import { getAttachmentDownloadUrl, listEntityAttachments } from '../../api/attachments';
+import { deleteInvoice, getInvoice, saveInvoice, voidInvoice } from '../../api/sales';
 import { openDocumentPdf } from '../../api/exports';
 import { isModuleMocked } from '../../api/client';
 import type { AttachmentItem, Invoice, LineItem } from '../../api/types';
@@ -59,7 +60,14 @@ export function InvoiceEditorPage() {
   const [formError, setFormError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [confirmPostOpen, setConfirmPostOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
+
+  const { data: serverAttachments = [] } = useQuery({
+    queryKey: ['attachments', 'invoice', id],
+    queryFn: () => listEntityAttachments('invoice', id!),
+    enabled: !isNew && !!id && !isModuleMocked('invoices'),
+  });
 
   useEffect(() => {
     if (existing) {
@@ -79,6 +87,17 @@ export function InvoiceEditorPage() {
       setDirty(false);
     }
   }, [existing]);
+
+  useEffect(() => {
+    if (!existing || attachment || serverAttachments.length === 0) return;
+    const first = serverAttachments[0];
+    setAttachment(first);
+    if (first.mimeType.startsWith('image/')) {
+      getAttachmentDownloadUrl(first.id)
+        .then((url) => setAttachment((prev) => (prev?.id === first.id ? { ...prev, previewUrl: url } : prev)))
+        .catch(() => undefined);
+    }
+  }, [existing, attachment, serverAttachments]);
 
   const subtotal = useMemo(() => sumMoney(lineItems.map((l) => l.lineSubtotal)), [lineItems]);
   const vatTotal = useMemo(() => sumMoney(lineItems.map((l) => l.vatAmount)), [lineItems]);
@@ -153,6 +172,24 @@ export function InvoiceEditorPage() {
     }
   };
 
+  const handleDelete = async () => {
+    if (!existing) return;
+    setSaving(true);
+    try {
+      await deleteInvoice(existing.id);
+      setDirty(false);
+      await qc.invalidateQueries({ queryKey: ['invoices'] });
+      qc.removeQueries({ queryKey: ['invoice', existing.id] });
+      pushToast({ title: 'Invoice draft deleted', message: existing.number, variant: 'info' });
+      deferredNavigate('/sales/invoices', { replace: true });
+    } catch (err) {
+      setFormError(err);
+    } finally {
+      setSaving(false);
+      setConfirmDeleteOpen(false);
+    }
+  };
+
   if (!isNew && isLoading) return <Skeleton className="h-96 w-full" />;
   if (!isNew && error) return <ErrorBanner error={error} onRetry={() => refetch()} />;
 
@@ -204,7 +241,18 @@ export function InvoiceEditorPage() {
                 Record Payment
               </button>
             )}
-            {existing && existing.status !== 'void' && can('void_document') && (
+            {!isNew && existing?.status === 'draft' && can('edit_document') && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete
+              </button>
+            )}
+            {existing && existing.status !== 'draft' && existing.status !== 'void' && can('void_document') && (
               <button
                 type="button"
                 onClick={() => setVoidOpen(true)}
@@ -413,6 +461,17 @@ export function InvoiceEditorPage() {
         loading={saving}
         onConfirm={handleVoid}
         onCancel={() => setVoidOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete draft invoice?"
+        description="This permanently removes this unposted draft invoice."
+        confirmLabel="Delete Draft"
+        tone="danger"
+        loading={saving}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDeleteOpen(false)}
       />
     </div>
   );

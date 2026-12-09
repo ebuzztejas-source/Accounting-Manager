@@ -4,6 +4,7 @@ import type { Queryable } from '../../db.js';
 import {
   approveVoucherController,
   createVoucherController,
+  deleteVoucherController,
   getVoucherController,
   listVouchersController,
   patchVoucherController,
@@ -61,6 +62,13 @@ export function createVouchersRouter(executor?: Queryable): express.Router {
     requireCompany(executor),
     requirePermission('void_document'),
     voidVoucherController,
+  );
+  router.delete(
+    '/cash-vouchers/:id',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('edit_document'),
+    deleteVoucherController,
   );
   return router;
 }

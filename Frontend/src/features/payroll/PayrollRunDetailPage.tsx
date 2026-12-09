@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calculator, Check, CreditCard, FileText } from 'lucide-react';
-import { approvePayrollRun, getPayrollRun, getPayslip, markPayrollRunPaid, patchPayrollItem, recalculatePayrollRun } from '../../api/payroll';
+import { Calculator, Check, CreditCard, FileText, Trash2 } from 'lucide-react';
+import { approvePayrollRun, deletePayrollRun, getPayrollRun, getPayslip, markPayrollRunPaid, patchPayrollItem, recalculatePayrollRun, voidPayrollRun } from '../../api/payroll';
 import { listBankAccounts } from '../../api/banking';
 import type { PayrollLine } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -12,6 +12,7 @@ import { ErrorBanner } from '../../components/ErrorBanner';
 import { MoneyCell } from '../../components/MoneyCell';
 import { MoneyInput } from '../../components/MoneyInput';
 import { PageHeader } from '../../components/PageHeader';
+import { ReasonDialog } from '../../components/ReasonDialog';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusChip } from '../../components/StatusChip';
 import { useToast } from '../../components/Toast';
@@ -21,6 +22,7 @@ import { PayslipModal } from './PayslipModal';
 
 export function PayrollRunDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const { companyId, can } = useAuth();
   const { pushToast } = useToast();
@@ -41,6 +43,8 @@ export function PayrollRunDetailPage() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [confirmApprove, setConfirmApprove] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [voidOpen, setVoidOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [payBankAccountId, setPayBankAccountId] = useState('');
   const [payDate, setPayDate] = useState(TODAY_ISO);
@@ -127,6 +131,39 @@ export function PayrollRunDetailPage() {
     }
   };
 
+  const handleDelete = async () => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await deletePayrollRun(run.id);
+      await qc.invalidateQueries({ queryKey: ['payroll-runs'] });
+      qc.removeQueries({ queryKey: ['payroll-run', run.id] });
+      pushToast({ title: 'Payroll run draft deleted', message: run.number, variant: 'info' });
+      navigate('/payroll/runs', { replace: true });
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setBusy(false);
+      setConfirmDeleteOpen(false);
+    }
+  };
+
+  const handleVoid = async (reason: string) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await voidPayrollRun(run.id, reason);
+      await qc.invalidateQueries({ queryKey: ['payroll-run', id] });
+      await qc.invalidateQueries({ queryKey: ['payroll-runs'] });
+      setVoidOpen(false);
+      pushToast({ title: 'Payroll run voided', message: run.number, variant: 'info' });
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader
@@ -138,14 +175,35 @@ export function PayrollRunDetailPage() {
           <>
             <StatusChip status={run.status} />
             {isEditable && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirmDeleteOpen(true)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleRecalc}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
+                >
+                  <Calculator className="w-4 h-4" />
+                  Recalculate
+                </button>
+              </>
+            )}
+            {run.status === 'approved' && can('manage_payroll') && (
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleRecalc}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
+                onClick={() => setVoidOpen(true)}
+                className="h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
               >
-                <Calculator className="w-4 h-4" />
-                Recalculate
+                Void
               </button>
             )}
             {run.status === 'approved' && can('mark_payroll_paid') && (
@@ -336,6 +394,26 @@ export function PayrollRunDetailPage() {
           </div>
         </div>
       </Drawer>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete draft payroll run?"
+        description="This permanently deletes the draft payroll run and its calculated lines."
+        confirmLabel="Delete Draft"
+        tone="danger"
+        loading={busy}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
+
+      <ReasonDialog
+        open={voidOpen}
+        title="Void payroll run"
+        description="Voiding cancels this approved payroll run and reverses its accrual entry."
+        loading={busy}
+        onConfirm={handleVoid}
+        onCancel={() => setVoidOpen(false)}
+      />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { requestStorage } from '../../requestContext.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import {
   createBill,
+  deleteBill,
   getBill,
   listBills,
   parseBillQuery,
@@ -93,4 +94,9 @@ export const voidBillController = asyncHandler(async (req, res) => {
 export const payablesSummaryController = asyncHandler(async (req, res) => {
   const summary = await payablesSummary(companyId(req));
   res.json({ data: summary, meta: {} });
+});
+
+export const deleteBillController = asyncHandler(async (req, res) => {
+  await deleteBill(companyId(req), req.params.id ?? '', metadata(req));
+  res.json({ data: { deleted: true }, meta: {} });
 });

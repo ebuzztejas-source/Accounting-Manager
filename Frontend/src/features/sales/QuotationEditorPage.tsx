@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, Download, Printer } from 'lucide-react';
-import { convertQuotationToInvoice, getQuotation, saveQuotation, voidQuotation } from '../../api/sales';
+import { ArrowRightLeft, Download, Printer, Trash2 } from 'lucide-react';
+import { getAttachmentDownloadUrl, listEntityAttachments } from '../../api/attachments';
+import { convertQuotationToInvoice, deleteQuotation, getQuotation, saveQuotation, voidQuotation } from '../../api/sales';
 import { openDocumentPdf } from '../../api/exports';
 import { isModuleMocked } from '../../api/client';
 import type { AttachmentItem, LineItem, Quotation } from '../../api/types';
@@ -59,7 +60,14 @@ export function QuotationEditorPage() {
   const [formError, setFormError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [confirmPostOpen, setConfirmPostOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
+
+  const { data: serverAttachments = [] } = useQuery({
+    queryKey: ['attachments', 'quotation', id],
+    queryFn: () => listEntityAttachments('quotation', id!),
+    enabled: !isNew && !!id && !isModuleMocked('quotations'),
+  });
 
   useEffect(() => {
     if (existing) {
@@ -79,6 +87,17 @@ export function QuotationEditorPage() {
       setDirty(false);
     }
   }, [existing]);
+
+  useEffect(() => {
+    if (!existing || attachment || dirty || serverAttachments.length === 0) return;
+    const first = serverAttachments[0];
+    setAttachment(first);
+    if (first.mimeType.startsWith('image/')) {
+      getAttachmentDownloadUrl(first.id)
+        .then((url) => setAttachment((prev) => (prev?.id === first.id ? { ...prev, previewUrl: url } : prev)))
+        .catch(() => undefined);
+    }
+  }, [existing, attachment, dirty, serverAttachments]);
 
   const subtotal = useMemo(() => sumMoney(lineItems.map((l) => l.lineSubtotal)), [lineItems]);
   const vatTotal = useMemo(() => sumMoney(lineItems.map((l) => l.vatAmount)), [lineItems]);
@@ -147,6 +166,24 @@ export function QuotationEditorPage() {
       setFormError(err);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!existing) return;
+    setSaving(true);
+    try {
+      await deleteQuotation(existing.id);
+      setDirty(false);
+      await qc.invalidateQueries({ queryKey: ['quotations'] });
+      qc.removeQueries({ queryKey: ['quotation', existing.id] });
+      pushToast({ title: 'Quotation draft deleted', message: existing.number, variant: 'info' });
+      deferredNavigate('/sales/quotations', { replace: true });
+    } catch (err) {
+      setFormError(err);
+    } finally {
+      setSaving(false);
+      setConfirmDeleteOpen(false);
     }
   };
 
@@ -223,7 +260,18 @@ export function QuotationEditorPage() {
                 Convert to Invoice
               </button>
             )}
-            {existing && existing.status !== 'void' && can('void_document') && (
+            {!isNew && existing?.status === 'draft' && can('edit_document') && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete
+              </button>
+            )}
+            {existing && existing.status === 'posted' && !existing.convertedInvoiceId && can('void_document') && (
               <button
                 type="button"
                 onClick={() => setVoidOpen(true)}
@@ -425,6 +473,17 @@ export function QuotationEditorPage() {
         loading={saving}
         onConfirm={handleVoid}
         onCancel={() => setVoidOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete draft quotation?"
+        description="This permanently deletes the draft quotation and cannot be undone."
+        confirmLabel="Delete Draft"
+        tone="danger"
+        loading={saving}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDeleteOpen(false)}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
@@ -6,6 +6,7 @@ import { listJournalEntries } from '../../api/accounting';
 import type { JournalEntry } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
+import { FilterBar } from '../../components/FilterBar';
 import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusChip } from '../../components/StatusChip';
@@ -15,13 +16,15 @@ import { useListNewShortcut } from '../../lib/useListNewShortcut';
 export function JournalEntriesListPage() {
   const { companyId, can } = useAuth();
   const navigate = useNavigate();
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('all');
 
   const goNew = useCallback(() => navigate('/accounting/journal/new'), [navigate]);
   useListNewShortcut(goNew, can('edit_journal'));
 
   const { data: rows = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['journals', companyId],
-    queryFn: () => listJournalEntries(companyId || 'comp-mlima'),
+    queryKey: ['journals', companyId, status, search],
+    queryFn: () => listJournalEntries(companyId || 'comp-mlima', { status, search }),
     enabled: !!companyId,
   });
 
@@ -80,6 +83,20 @@ export function JournalEntriesListPage() {
           ) : undefined
         }
       />
+
+      <FilterBar searchValue={search} onSearchChange={setSearch} searchPlaceholder="Search journal # or memo...">
+        <select
+          aria-label="Filter by status"
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          className="h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+        >
+          <option value="all">All statuses</option>
+          <option value="draft">Draft</option>
+          <option value="posted">Posted</option>
+          <option value="void">Void / Reversed</option>
+        </select>
+      </FilterBar>
 
       <DataTable
         rows={rows}

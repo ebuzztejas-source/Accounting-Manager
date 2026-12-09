@@ -270,6 +270,7 @@ export interface PaymentReceived {
   unallocatedAmount: Money;
   allocations: PaymentAllocation[];
   notes: string;
+  status?: 'posted' | 'void';
 }
 
 export interface Bill {
@@ -316,6 +317,7 @@ export interface PaymentMade {
   unallocatedAmount: Money;
   allocations: PaymentAllocation[];
   notes: string;
+  status?: 'posted' | 'void';
 }
 
 export interface Expense {
@@ -419,7 +421,7 @@ export interface JournalEntry {
   date: string;
   reference: string;
   memo: string;
-  status: 'draft' | 'posted' | 'reversed';
+  status: 'draft' | 'posted' | 'reversed' | 'void';
   reversedByJournalId?: string;
   lines: JournalLine[];
   totalDebit: Money;
@@ -466,6 +468,7 @@ export interface BankTransfer {
   amount: Money;
   reference: string;
   notes: string;
+  status?: 'posted' | 'void';
 }
 
 export interface BankStatementLine {

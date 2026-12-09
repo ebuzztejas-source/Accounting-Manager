@@ -5,7 +5,9 @@ import { decodeCursor, encodeCursor, parseLimit } from '../../pagination.js';
 import { runIdempotent } from '../../idempotency.js';
 import {
   getCompanyAccounts,
+  insertJournalLines,
   normalizeJournalLines,
+  postDraftJournal,
   postJournal,
   reportsCache,
   reverseJournal,
@@ -78,7 +80,10 @@ export interface JournalEntryFilters {
   to?: string;
   q?: string;
   sourceType?: string;
+  status?: string;
 }
+
+const journalStatuses = new Set(['draft', 'posted', 'void']);
 
 function parseOptionalDate(value: unknown, field: string): string | undefined {
   if (value === undefined || value === null || value === '') return undefined;
@@ -108,6 +113,14 @@ export function parseJournalQuery(input: Record<string, unknown>) {
     }
     filters.sourceType = input.sourceType;
   }
+  if (input.status !== undefined && input.status !== '') {
+    if (typeof input.status !== 'string' || !journalStatuses.has(input.status)) {
+      throw new AppError('VALIDATION_ERROR', 'status must be draft, posted or void.', {
+        layer: 'route/validation',
+      });
+    }
+    filters.status = input.status;
+  }
   return { filters, limit: parseLimit(input.limit) };
 }
 
@@ -127,11 +140,17 @@ export async function createJournalEntry(
   body: Record<string, unknown>,
   metadata: RequestMetadata & { actorUserId: string },
   idempotencyKey?: string,
-): Promise<PostedEntry> {
+): Promise<PostedEntry & Record<string, unknown>> {
   const date = parseDate(body.date, 'date');
   const memo = optionalText(body.memo, 'memo', 2000);
   const projectId = optionalUuid(body.projectId, 'projectId');
   const siteId = optionalUuid(body.siteId, 'siteId');
+  const requestedStatus = body.status === undefined ? 'posted' : body.status;
+  if (requestedStatus !== 'draft' && requestedStatus !== 'posted') {
+    throw new AppError('VALIDATION_ERROR', 'status must be draft or posted.', {
+      layer: 'route/validation',
+    });
+  }
   const lines = body.lines;
   if (!Array.isArray(lines)) {
     throw new AppError('VALIDATION_ERROR', 'lines must be an array.', { layer: 'route/validation' });
@@ -139,17 +158,21 @@ export async function createJournalEntry(
   return withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
     async (client) => {
-      const execute = () =>
-        postJournal(client, {
+      const execute = async () => {
+        const posted = await postJournal(client, {
           companyId,
           date,
           memo,
           sourceType: 'manual',
           projectId,
           siteId,
+          status: requestedStatus,
           userId: metadata.actorUserId,
           lines: lines as JournalLineInput[],
         });
+        const detail = await getJournalEntry(companyId, posted.entryId, client);
+        return { ...detail, ...posted };
+      };
       if (idempotencyKey) {
         return runIdempotent(client, companyId, idempotencyKey, body, execute);
       }
@@ -182,6 +205,10 @@ export async function listJournalEntries(
     values.push(filters.sourceType);
     conditions.push(`e.source_type = $${values.length}`);
   }
+  if (filters.status) {
+    values.push(filters.status);
+    conditions.push(`e.status = $${values.length}`);
+  }
   if (typeof cursorValue === 'string' && cursorValue) {
     const cursor = decodeCursor(cursorValue);
     values.push(cursor.createdAt, cursor.id);
@@ -209,6 +236,7 @@ export async function listJournalEntries(
 export async function getJournalEntry(
   companyId: string,
   entryId: string,
+  executor?: import('../../db.js').Queryable,
 ): Promise<Record<string, unknown>> {
   requireUuid(entryId, 'id');
   const entry = await query<Record<string, unknown>>(
@@ -217,6 +245,7 @@ export async function getJournalEntry(
               WHERE e2.reverses_entry_id = e.id LIMIT 1) AS "reversedById"
        FROM journal_entries e WHERE e.id = $1 AND e.company_id = $2`,
     [entryId, companyId],
+    executor,
   );
   const row = entry.rows[0];
   if (!row) {
@@ -237,8 +266,137 @@ export async function getJournalEntry(
       WHERE l.entry_id = $1
       ORDER BY l.id`,
     [entryId],
+    executor,
   );
   return { ...row, lines: lines.rows };
+}
+
+export async function patchJournalEntry(
+  companyId: string,
+  entryId: string,
+  body: Record<string, unknown>,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<Record<string, unknown>> {
+  requireUuid(entryId, 'id');
+  return withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    async (client) => {
+      const existing = await query<{
+        status: string;
+        entryDate: string;
+        memo: string | null;
+        projectId: string | null;
+        siteId: string | null;
+      }>(
+        `SELECT status, entry_date::text AS "entryDate", memo,
+                project_id AS "projectId", site_id AS "siteId"
+           FROM journal_entries WHERE id = $1 AND company_id = $2 FOR UPDATE`,
+        [entryId, companyId],
+        client,
+      );
+      const row = existing.rows[0];
+      if (!row) {
+        throw new AppError('NOT_FOUND', 'The journal entry was not found.', {
+          layer: 'repository/SQL',
+        });
+      }
+      if (row.status !== 'draft') {
+        throw new AppError('CONFLICT', 'Only draft journal entries can be edited.', {
+          details: { status: row.status },
+          layer: 'service',
+        });
+      }
+      const nextDate =
+        body.date !== undefined ? parseDate(body.date, 'date', true) : row.entryDate;
+      const nextMemo =
+        body.memo !== undefined ? optionalText(body.memo, 'memo', 2000) : row.memo;
+      const nextProjectId =
+        body.projectId !== undefined ? optionalUuid(body.projectId, 'projectId') : row.projectId;
+      const nextSiteId =
+        body.siteId !== undefined ? optionalUuid(body.siteId, 'siteId') : row.siteId;
+
+      await query(
+        `UPDATE journal_entries
+            SET entry_date = $3::date, memo = $4, project_id = $5, site_id = $6
+          WHERE id = $1 AND company_id = $2`,
+        [entryId, companyId, nextDate, nextMemo, nextProjectId, nextSiteId],
+        client,
+      );
+
+      if (body.lines !== undefined) {
+        if (!Array.isArray(body.lines) || body.lines.length < 1) {
+          throw new AppError('VALIDATION_ERROR', 'At least one journal line is required.', {
+            layer: 'route/validation',
+          });
+        }
+        const normalized = await normalizeJournalLines(companyId, body.lines, client);
+        await query(`DELETE FROM journal_lines WHERE entry_id = $1`, [entryId], client);
+        await insertJournalLines(client, entryId, normalized);
+      } else if (nextDate !== row.entryDate) {
+        await query(
+          `UPDATE journal_lines SET entry_date = $2::date WHERE entry_id = $1`,
+          [entryId, nextDate],
+          client,
+        );
+      }
+
+      return getJournalEntry(companyId, entryId, client);
+    },
+  );
+}
+
+export async function postJournalEntry(
+  companyId: string,
+  entryId: string,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<Record<string, unknown>> {
+  requireUuid(entryId, 'id');
+  return withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    async (client) => {
+      const posted = await postDraftJournal(client, companyId, entryId);
+      const detail = await getJournalEntry(companyId, entryId, client);
+      return { ...detail, ...posted };
+    },
+  );
+}
+
+export async function deleteJournalEntry(
+  companyId: string,
+  entryId: string,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<void> {
+  requireUuid(entryId, 'id');
+  await withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    async (client) => {
+      const existing = await query<{ status: string }>(
+        `SELECT status FROM journal_entries WHERE id = $1 AND company_id = $2 FOR UPDATE`,
+        [entryId, companyId],
+        client,
+      );
+      const row = existing.rows[0];
+      if (!row) {
+        throw new AppError('NOT_FOUND', 'The journal entry was not found.', {
+          layer: 'repository/SQL',
+        });
+      }
+      if (row.status !== 'draft') {
+        throw new AppError(
+          'CONFLICT',
+          'Only draft journal entries can be deleted; post a reversal instead.',
+          { details: { status: row.status }, layer: 'service' },
+        );
+      }
+      await query(
+        `DELETE FROM attachments WHERE company_id = $1 AND entity_type = 'journal_entry' AND entity_id = $2`,
+        [companyId, entryId],
+        client,
+      );
+      await query(`DELETE FROM journal_lines WHERE entry_id = $1`, [entryId], client);
+      await query(`DELETE FROM journal_entries WHERE id = $1 AND company_id = $2`, [entryId, companyId], client);
+    },
+  );
 }
 
 export async function reverseJournalEntry(
@@ -263,11 +421,13 @@ export async function reverseJournalEntry(
           layer: 'repository/SQL',
         });
       }
-      return reverseJournal(client, entryId, {
+      const reversed = await reverseJournal(client, entryId, {
         date,
         reason,
         userId: metadata.actorUserId,
       });
+      const detail = await getJournalEntry(companyId, reversed.entryId, client);
+      return { ...detail, ...reversed };
     },
   );
 }
@@ -276,8 +436,14 @@ export async function postOpeningBalances(
   companyId: string,
   body: Record<string, unknown>,
   metadata: RequestMetadata & { actorUserId: string },
-): Promise<PostedEntry> {
+): Promise<PostedEntry & Record<string, unknown>> {
   const date = parseDate(body.date, 'date');
+  const requestedStatus = body.status === undefined ? 'posted' : body.status;
+  if (requestedStatus !== 'draft' && requestedStatus !== 'posted') {
+    throw new AppError('VALIDATION_ERROR', 'status must be draft or posted.', {
+      layer: 'route/validation',
+    });
+  }
   const lines = body.lines;
   if (!Array.isArray(lines)) {
     throw new AppError('VALIDATION_ERROR', 'lines must be an array.', { layer: 'route/validation' });
@@ -330,15 +496,19 @@ export async function postOpeningBalances(
   const memo = optionalText(body.memo, 'memo', 2000) ?? 'Opening balances';
   return withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
-    (client) =>
-      postJournal(client, {
+    async (client) => {
+      const posted = await postJournal(client, {
         companyId,
         date,
         memo,
         sourceType: 'opening',
+        status: requestedStatus,
         userId: metadata.actorUserId,
         lines: allLines,
-      }),
+      });
+      const detail = await getJournalEntry(companyId, posted.entryId, client);
+      return { ...detail, ...posted };
+    },
   );
 }
 
@@ -396,6 +566,7 @@ async function ledgerPage(
        FROM journal_lines l
        JOIN journal_entries e ON e.id = l.entry_id
       WHERE l.company_id = $1 AND l.${scopeColumn} = $2
+        AND e.status = 'posted'
         AND ($3::date IS NOT NULL AND l.entry_date < $3::date)
         AND ($4::uuid IS NULL OR l.site_id = $4::uuid)`,
     [companyId, scopeId, filters.from ?? null, siteId],
@@ -427,6 +598,7 @@ async function ledgerPage(
          FROM journal_lines l
          JOIN journal_entries e ON e.id = l.entry_id${extraJoins}
         WHERE l.company_id = $1 AND l.${scopeColumn} = $2
+          AND e.status = 'posted'
           AND ($4::date IS NULL OR l.entry_date >= $4::date)
           AND ($5::date IS NULL OR l.entry_date <= $5::date)
           AND ($6::uuid IS NULL OR l.site_id = $6::uuid)

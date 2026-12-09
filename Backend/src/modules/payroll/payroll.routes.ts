@@ -4,6 +4,7 @@ import type { Queryable } from '../../db.js';
 import {
   approveRunController,
   createRunController,
+  deleteRunController,
   getRunController,
   listRunsController,
   patchItemController,
@@ -86,6 +87,13 @@ export function createPayrollRouter(executor?: Queryable): express.Router {
     requireCompany(executor),
     requirePermission('manage_payroll'),
     voidRunController,
+  );
+  router.delete(
+    '/payroll/runs/:id',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('manage_payroll'),
+    deleteRunController,
   );
   router.get(
     '/payroll/runs/:id/payslips/:employeeId',

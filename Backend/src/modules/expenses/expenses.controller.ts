@@ -5,6 +5,7 @@ import { requestStorage } from '../../requestContext.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import {
   createExpense,
+  deleteExpense,
   getExpense,
   listExpenses,
   parseExpenseQuery,
@@ -83,4 +84,9 @@ export const voidExpenseController = asyncHandler(async (req, res) => {
     metadata(req),
   );
   res.json({ data: expense, meta: {} });
+});
+
+export const deleteExpenseController = asyncHandler(async (req, res) => {
+  await deleteExpense(companyId(req), req.params.id ?? '', metadata(req));
+  res.json({ data: { deleted: true }, meta: {} });
 });

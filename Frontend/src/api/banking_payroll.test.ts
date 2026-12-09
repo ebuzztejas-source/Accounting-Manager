@@ -451,4 +451,92 @@ describe('I5 — payroll', () => {
     expect(runs[0].periodLabel).toBe('December 2026');
     expect(runs[0].totalNet).toBe('1520000.00');
   });
+
+  it('supports draft journal lifecycle (create draft, patch, post, delete) and void/reversed status mapping', async () => {
+    const { accounting, banking, payroll } = await mod();
+    const { journalViewToJournalEntry } = await import('./mappers');
+
+    expect(journalViewToJournalEntry(entryView({ status: 'void', reversedById: null })).status).toBe('void');
+    expect(journalViewToJournalEntry(entryView({ status: 'void', reversedById: 'je-rev' })).status).toBe('reversed');
+    expect(journalViewToJournalEntry(entryView({ status: 'draft' })).status).toBe('draft');
+
+    const calls: string[] = [];
+    server.use(
+      http.post(`${API}/journal-entries`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        calls.push(`POST /journal-entries?status=${String(body.status)}`);
+        return ok(entryView({ id: 'je-draft', status: 'draft' }), 201);
+      }),
+      http.patch(`${API}/journal-entries/je-draft`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        calls.push(`PATCH /journal-entries/je-draft (${String(body.memo)})`);
+        return ok(entryView({ id: 'je-draft', status: 'draft', memo: String(body.memo) }));
+      }),
+      http.post(`${API}/journal-entries/je-draft/post`, () => {
+        calls.push('POST /journal-entries/je-draft/post');
+        return ok(entryView({ id: 'je-draft', status: 'posted' }));
+      }),
+      http.delete(`${API}/journal-entries/je-draft`, () => {
+        calls.push('DELETE /journal-entries/je-draft');
+        return ok(null);
+      }),
+      http.post(`${API}/bank-transfers/trf-1/void`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        calls.push(`POST /bank-transfers/trf-1/void (${String(body.reason)})`);
+        return ok({
+          id: 'trf-1',
+          companyId: 'comp-1',
+          number: 'TRF-0001',
+          fromAccountId: 'ba-1',
+          toAccountId: 'ba-2',
+          transferDate: '2026-12-01',
+          amount: '500.00',
+          fee: '0.00',
+          reference: null,
+          status: 'void',
+        });
+      }),
+      http.delete(`${API}/payroll/runs/run-1`, () => {
+        calls.push('DELETE /payroll/runs/run-1');
+        return ok(null);
+      }),
+    );
+
+    const draft = await accounting.saveJournalEntry('comp-1', {
+      date: '2026-12-01',
+      memo: 'Initial draft',
+      lines: [
+        { id: 'l1', accountId: 'acc-1', accountCode: '', accountName: '', description: 'in', debit: '1000.00', credit: '0.00' },
+        { id: 'l2', accountId: 'acc-2', accountCode: '', accountName: '', description: 'out', debit: '0.00', credit: '1000.00' },
+      ],
+      postNow: false,
+    });
+    expect(draft.status).toBe('draft');
+
+    const posted = await accounting.saveJournalEntry('comp-1', {
+      id: 'je-draft',
+      date: '2026-12-01',
+      memo: 'Edited draft',
+      lines: [
+        { id: 'l1', accountId: 'acc-1', accountCode: '', accountName: '', description: 'in', debit: '1000.00', credit: '0.00' },
+        { id: 'l2', accountId: 'acc-2', accountCode: '', accountName: '', description: 'out', debit: '0.00', credit: '1000.00' },
+      ],
+      postNow: true,
+    });
+    expect(posted.status).toBe('posted');
+
+    await accounting.deleteJournalEntry('je-draft');
+    const voidedTrf = await banking.voidBankTransfer('trf-1', 'Duplicate transfer');
+    expect(voidedTrf.status).toBe('void');
+    await payroll.deletePayrollRun('run-1');
+
+    expect(calls).toEqual([
+      'POST /journal-entries?status=draft',
+      'PATCH /journal-entries/je-draft (Edited draft)',
+      'POST /journal-entries/je-draft/post',
+      'DELETE /journal-entries/je-draft',
+      'POST /bank-transfers/trf-1/void (Duplicate transfer)',
+      'DELETE /payroll/runs/run-1',
+    ]);
+  });
 });

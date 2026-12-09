@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit2, Plus, Trash2 } from 'lucide-react';
 import { deleteAccount, listAccounts, postOpeningBalances, saveAccount, type OpeningBalanceLine } from '../../api/accounting';
@@ -35,6 +36,7 @@ function formatAmountInput(raw: string): string {
 
 export function ChartOfAccountsPage() {
   const { companyId, can } = useAuth();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const { pushToast } = useToast();
 
@@ -127,7 +129,7 @@ export function ChartOfAccountsPage() {
       .map((a) => parseMoneyInput(obAmounts[a.id] ?? '0'))
   );
 
-  const handleOpeningBalances = async () => {
+  const handleOpeningBalances = async (status: 'draft' | 'posted') => {
     if (!obDate) return;
     const lines: OpeningBalanceLine[] = [];
     for (const a of accounts) {
@@ -142,14 +144,18 @@ export function ChartOfAccountsPage() {
     }
     setObSaving(true);
     try {
-      const res = await postOpeningBalances(obDate, lines);
+      const res = await postOpeningBalances(obDate, lines, status);
       await qc.invalidateQueries({ queryKey: [companyId, 'accounts'] });
+      await qc.invalidateQueries({ queryKey: ['journals'] });
       setObOpen(false);
       pushToast({
-        title: 'Opening balances posted',
+        title: status === 'draft' ? 'Opening balances saved as draft' : 'Opening balances posted',
         message: `${res.entryNo} — ${lines.length} account${lines.length > 1 ? 's' : ''}`,
         variant: 'success',
       });
+      if (status === 'draft' && res.id) {
+        navigate(`/accounting/journal/${res.id}`);
+      }
     } catch (err) {
       pushToast({
         title: 'Opening balances failed',
@@ -390,7 +396,15 @@ export function ChartOfAccountsPage() {
           <button
             type="button"
             disabled={obSaving || !obDate}
-            onClick={handleOpeningBalances}
+            onClick={() => void handleOpeningBalances('draft')}
+            className="px-3.5 py-2 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px] disabled:opacity-50"
+          >
+            Save as Draft
+          </button>
+          <button
+            type="button"
+            disabled={obSaving || !obDate}
+            onClick={() => void handleOpeningBalances('posted')}
             className="px-4 py-2 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-[6px] disabled:opacity-50"
           >
             {obSaving ? 'Posting…' : 'Post opening balances'}

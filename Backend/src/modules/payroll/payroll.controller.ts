@@ -6,6 +6,7 @@ import type { RequestMetadata } from '../auth/auth.types.js';
 import {
   approveRun,
   createRun,
+  deleteRun,
   getPayslip,
   getRun,
   listRuns,
@@ -116,6 +117,11 @@ export const voidRunController = asyncHandler(async (req, res) => {
     metadata(req),
   );
   res.json({ data: run, meta: {} });
+});
+
+export const deleteRunController = asyncHandler(async (req, res) => {
+  await deleteRun(companyId(req), req.params.id ?? '', metadata(req));
+  res.json({ data: { deleted: true }, meta: {} });
 });
 
 export const payslipController = asyncHandler(async (req, res) => {

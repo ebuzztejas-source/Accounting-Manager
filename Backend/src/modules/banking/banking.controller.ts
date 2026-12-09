@@ -14,6 +14,7 @@ import {
   listTransfers,
   patchBankAccount,
   previewStatement,
+  voidTransfer,
 } from './banking.service.js';
 
 function requestBody(req: Request): Record<string, unknown> {
@@ -93,6 +94,15 @@ export const listTransfersController = asyncHandler(async (req, res) => {
 export const createTransferController = asyncHandler(async (req, res) => {
   const data = await createTransfer(companyId(req), requestBody(req), metadata(req));
   res.status(201).json({ data, meta: {} });
+});
+
+export const voidTransferController = asyncHandler(async (req, res) => {
+  const body =
+    typeof req.body === 'object' && req.body !== null && !Array.isArray(req.body)
+      ? (req.body as Record<string, unknown>)
+      : {};
+  const data = await voidTransfer(companyId(req), req.params.id ?? '', body, metadata(req));
+  res.json({ data, meta: {} });
 });
 
 export const previewStatementController = asyncHandler(async (req, res) => {

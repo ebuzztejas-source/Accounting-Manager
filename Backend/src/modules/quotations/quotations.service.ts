@@ -6,6 +6,7 @@ import {
   getInvoice,
 } from '../invoices/invoices.service.js';
 import {
+  deleteDraftRecord,
   getDocPrefixes,
   insertDocumentItems,
   nextDocNumber,
@@ -421,5 +422,24 @@ export async function convertQuotation(
         quotation: await getQuotation(companyId, id, client),
       };
     },
+  );
+}
+
+export async function deleteQuotation(
+  companyId: string,
+  id: string,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<void> {
+  requireUuid(id, 'id');
+  await withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    (client) =>
+      deleteDraftRecord(client, {
+        table: 'quotations',
+        label: 'quotation',
+        attachmentType: 'quotation',
+        companyId,
+        id,
+      }),
   );
 }

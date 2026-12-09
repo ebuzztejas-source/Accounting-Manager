@@ -1,5 +1,5 @@
 import { addMoney, cmpMoney, isPositiveMoney, subMoney, sumMoney } from '../lib/money';
-import { apiRequest, isModuleMocked } from './client';
+import { apiRequest, ApiClientError, isModuleMocked } from './client';
 import { uploadPendingReceipt } from './attachments';
 import {
   invoiceViewToInvoice,
@@ -76,6 +76,7 @@ function paymentViewToReceived(v: BackendPaymentView): PaymentReceived {
       allocatedAmount: a.amount,
     })),
     notes: v.notes ?? '',
+    status: v.status === 'void' ? 'void' : 'posted',
   };
 }
 
@@ -276,6 +277,7 @@ export async function voidQuotation(id: string, reason: string): Promise<Quotati
     method: 'POST',
     url: `/api/v1/quotations/${id}/void`,
     body: { reason },
+    mapResponse: (data) => quotationViewToQuotation(data as BackendQuotationView),
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();
       assertPermission(role, 'void_document', requestId);
@@ -288,6 +290,29 @@ export async function voidQuotation(id: string, reason: string): Promise<Quotati
     },
   });
   return res.data;
+}
+
+export async function deleteQuotation(id: string): Promise<void> {
+  await apiRequest<unknown>({
+    method: 'DELETE',
+    url: `/api/v1/quotations/${id}`,
+    mockHandler: async ({ role, requestId }) => {
+      await mockDelay();
+      assertPermission(role, 'edit_document', requestId);
+      const idx = mockDb.quotations.findIndex((item) => item.id === id);
+      if (idx < 0) throwNotFound('Quotation', id, requestId);
+      if (mockDb.quotations[idx].status !== 'draft') {
+        throw new ApiClientError(409, {
+          code: 'CONFLICT',
+          message: 'Only draft quotations can be deleted.',
+          requestId,
+          layer: 'service',
+        });
+      }
+      mockDb.quotations.splice(idx, 1);
+      return { data: null };
+    },
+  });
 }
 
 export async function listInvoices(params: ListSalesParams): Promise<{ items: Invoice[]; meta: PaginationMeta }> {
@@ -463,6 +488,52 @@ export async function voidInvoice(id: string, reason: string): Promise<Invoice> 
     },
   });
   return res.data;
+}
+
+export async function deleteInvoice(id: string): Promise<void> {
+  await apiRequest<unknown>({
+    method: 'DELETE',
+    url: `/api/v1/invoices/${id}`,
+    mockHandler: async ({ role, requestId }) => {
+      await mockDelay();
+      assertPermission(role, 'edit_document', requestId);
+      const idx = mockDb.invoices.findIndex((i) => i.id === id);
+      if (idx < 0) throwNotFound('Invoice', id, requestId);
+      if (mockDb.invoices[idx].status !== 'draft') {
+        throw new ApiClientError(409, {
+          code: 'CONFLICT',
+          message: 'Only draft invoices can be deleted.',
+          requestId,
+          layer: 'service',
+        });
+      }
+      mockDb.invoices.splice(idx, 1);
+      return { data: null };
+    },
+  });
+}
+
+export async function voidPayment(id: string, reason: string): Promise<void> {
+  await apiRequest<unknown>({
+    method: 'POST',
+    url: `/api/v1/payments/${id}/void`,
+    body: { reason },
+    mockHandler: async ({ role, requestId }) => {
+      await mockDelay();
+      assertPermission(role, 'void_document', requestId);
+      const pr = mockDb.paymentsReceived.find((p) => p.id === id);
+      if (pr) {
+        pr.status = 'void';
+        return { data: pr };
+      }
+      const pm = mockDb.paymentsMade.find((p) => p.id === id);
+      if (pm) {
+        pm.status = 'void';
+        return { data: pm };
+      }
+      throwNotFound('Payment', id, requestId);
+    },
+  });
 }
 
 export async function listPaymentsReceived(companyId: string): Promise<PaymentReceived[]> {

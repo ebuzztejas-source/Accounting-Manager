@@ -342,3 +342,44 @@ export async function nextDocNumber(
   }
   return no;
 }
+
+export async function deleteDraftRecord(
+  executor: Queryable,
+  opts: {
+    table: 'quotations' | 'invoices' | 'bills' | 'expenses' | 'cash_vouchers' | 'payroll_runs';
+    label: string;
+    attachmentType?: string;
+    companyId: string;
+    id: string;
+  },
+): Promise<void> {
+  const existing = await query<{ status: string }>(
+    `SELECT status FROM ${opts.table} WHERE id = $1 AND company_id = $2 FOR UPDATE`,
+    [opts.id, opts.companyId],
+    executor,
+  );
+  const row = existing.rows[0];
+  if (!row) {
+    throw new AppError('NOT_FOUND', `The ${opts.label} was not found.`, {
+      layer: 'repository/SQL',
+    });
+  }
+  if (row.status !== 'draft') {
+    throw new AppError('CONFLICT', `Only draft ${opts.label}s can be deleted.`, {
+      details: { status: row.status },
+      layer: 'service',
+    });
+  }
+  if (opts.attachmentType) {
+    await query(
+      `DELETE FROM attachments WHERE company_id = $1 AND entity_type = $2 AND entity_id = $3`,
+      [opts.companyId, opts.attachmentType, opts.id],
+      executor,
+    );
+  }
+  await query(
+    `DELETE FROM ${opts.table} WHERE id = $1 AND company_id = $2`,
+    [opts.id, opts.companyId],
+    executor,
+  );
+}

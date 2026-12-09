@@ -1,5 +1,5 @@
 import { addMoney, cmpMoney, subMoney, sumMoney } from '../lib/money';
-import { apiRequest, ApiClientError } from './client';
+import { apiRequest, ApiClientError, isModuleMocked } from './client';
 import {
   accountViewToAccount,
   journalViewToJournalEntry,
@@ -125,14 +125,26 @@ export async function deleteAccount(id: string): Promise<void> {
   });
 }
 
-export async function listJournalEntries(companyId: string): Promise<JournalEntry[]> {
+export interface ListJournalEntriesParams {
+  status?: string;
+  search?: string;
+}
+
+export async function listJournalEntries(
+  companyId: string,
+  params: ListJournalEntriesParams = {},
+): Promise<JournalEntry[]> {
   const all: JournalEntry[] = [];
   let cursor: string | null = null;
+  const statusParam = params.status && params.status !== 'all' ? `&status=${encodeURIComponent(params.status)}` : '';
+  const qParam = params.search?.trim() ? `&q=${encodeURIComponent(params.search.trim())}` : '';
   do {
     const res = await apiRequest<JournalEntry[], Record<string, string>>({
       method: 'GET',
       url:
         `/api/v1/journal-entries?limit=100` +
+        statusParam +
+        qParam +
         (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
       mapResponse: (data) => {
         const list = Array.isArray(data) ? data : (data as { entries?: BackendJournalEntryView[] }).entries ?? [];
@@ -140,7 +152,20 @@ export async function listJournalEntries(companyId: string): Promise<JournalEntr
       },
       mockHandler: async () => {
         await mockDelay();
-        return { data: mockDb.journals.filter((j) => j.companyId === companyId) };
+        let list = mockDb.journals.filter((j) => j.companyId === companyId);
+        if (params.status && params.status !== 'all') {
+          list = list.filter((j) => j.status === params.status);
+        }
+        if (params.search?.trim()) {
+          const q = params.search.trim().toLowerCase();
+          list = list.filter(
+            (j) =>
+              j.number.toLowerCase().includes(q) ||
+              j.memo.toLowerCase().includes(q) ||
+              j.reference.toLowerCase().includes(q),
+          );
+        }
+        return { data: list };
       },
     });
     all.push(...res.data);
@@ -170,15 +195,17 @@ export async function saveJournalEntry(
   companyId: string,
   payload: Partial<JournalEntry> & { id?: string; postNow?: boolean }
 ): Promise<JournalEntry> {
+  const isUpdate = Boolean(payload.id) && !isModuleMocked('journal-entries');
   const res = await apiRequest<JournalEntry>({
-    method: 'POST',
-    url: '/api/v1/journal-entries',
+    method: isUpdate ? 'PATCH' : 'POST',
+    url: isUpdate ? `/api/v1/journal-entries/${payload.id}` : '/api/v1/journal-entries',
     body: payload,
     mapRequest: (p) => {
-      const pl = p as Partial<JournalEntry> & { postNow?: boolean };
+      const pl = p as Partial<JournalEntry> & { id?: string; postNow?: boolean };
       return {
         date: pl.date,
         memo: [pl.reference, pl.memo].filter(Boolean).join(' — ') || undefined,
+        ...(isUpdate ? {} : { status: pl.postNow ? 'posted' : 'draft' }),
         lines: (pl.lines ?? []).map((l) => ({
           account: l.accountId,
           debit: l.debit,
@@ -194,8 +221,13 @@ export async function saveJournalEntry(
       await mockDelay();
       assertPermission(role, payload.postNow ? 'post_document' : 'edit_journal', requestId);
       const lines = payload.lines ?? [];
-      if (lines.length < 2) {
-        throwValidationError('A journal entry requires at least two lines.', requestId);
+      if (lines.length < (payload.postNow ? 2 : 1)) {
+        throwValidationError(
+          payload.postNow
+            ? 'A journal entry requires at least two lines.'
+            : 'At least one journal line is required.',
+          requestId,
+        );
       }
       const totalDebit = sumMoney(lines.map((l) => l.debit));
       const totalCredit = sumMoney(lines.map((l) => l.credit));
@@ -236,7 +268,40 @@ export async function saveJournalEntry(
       return { data: created };
     },
   });
-  return res.data;
+  const saved = res.data;
+  if (isUpdate && payload.postNow && saved?.id && saved.status === 'draft') {
+    const posted = await apiRequest<JournalEntry>({
+      method: 'POST',
+      url: `/api/v1/journal-entries/${saved.id}/post`,
+      mapResponse: (data) => journalViewToJournalEntry(data as unknown as BackendJournalEntryView),
+      financialDocument: true,
+    });
+    return posted.data;
+  }
+  return saved;
+}
+
+export async function deleteJournalEntry(id: string): Promise<void> {
+  await apiRequest<unknown>({
+    method: 'DELETE',
+    url: `/api/v1/journal-entries/${id}`,
+    mockHandler: async ({ role, requestId }) => {
+      await mockDelay();
+      assertPermission(role, 'edit_journal', requestId);
+      const idx = mockDb.journals.findIndex((j) => j.id === id);
+      if (idx < 0) throwNotFound('Journal Entry', id, requestId);
+      if (mockDb.journals[idx].status !== 'draft') {
+        throw new ApiClientError(409, {
+          code: 'CONFLICT',
+          message: 'Only draft journal entries can be deleted; reverse posted entries instead.',
+          requestId,
+          layer: 'service',
+        });
+      }
+      mockDb.journals.splice(idx, 1);
+      return { data: null };
+    },
+  });
 }
 
 export async function reverseJournalEntry(id: string): Promise<JournalEntry> {
@@ -505,16 +570,18 @@ export interface OpeningBalanceLine {
   credit?: string;
 }
 
-/** POST /opening-balances — posts a dated journal; any Dr/Cr difference auto-posts to Opening Balance Equity. */
+/** POST /opening-balances — saves a draft or posts a dated journal; any Dr/Cr difference auto-posts to Opening Balance Equity. */
 export async function postOpeningBalances(
   date: string,
-  lines: OpeningBalanceLine[]
-): Promise<{ entryNo: string }> {
-  const res = await apiRequest<{ entryNo: string }, { date: string; lines: Array<Record<string, unknown>> }>({
+  lines: OpeningBalanceLine[],
+  status: 'draft' | 'posted' = 'posted',
+): Promise<{ id: string; entryNo: string }> {
+  const res = await apiRequest<{ id: string; entryNo: string }, { date: string; status: string; lines: Array<Record<string, unknown>> }>({
     method: 'POST',
     url: '/api/v1/opening-balances',
     body: {
       date,
+      status,
       lines: lines.map((l) => {
         const out: Record<string, unknown> = { account: l.accountId };
         if (l.debit && Number(l.debit) > 0) out.debit = l.debit;
@@ -524,12 +591,12 @@ export async function postOpeningBalances(
     },
     financialDocument: true,
     mapResponse: (data) => {
-      const d = data as { entryNo?: string; entry_no?: string };
-      return { entryNo: d.entryNo ?? d.entry_no ?? '' } as { entryNo: string };
+      const d = data as { id?: string; entryId?: string; entryNo?: string; entry_no?: string };
+      return { id: d.id ?? d.entryId ?? '', entryNo: d.entryNo ?? d.entry_no ?? '' };
     },
     mockHandler: async () => {
       await mockDelay();
-      return { data: { entryNo: `OPEN-${Date.now()}` } };
+      return { data: { id: `jrn-${Date.now()}`, entryNo: `OPEN-${Date.now()}` } };
     },
   });
   return res.data;

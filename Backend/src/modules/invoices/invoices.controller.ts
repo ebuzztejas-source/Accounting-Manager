@@ -5,6 +5,7 @@ import { requestStorage } from '../../requestContext.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import {
   createInvoice,
+  deleteInvoice,
   getInvoice,
   listInvoices,
   parseInvoiceQuery,
@@ -83,4 +84,9 @@ export const voidInvoiceController = asyncHandler(async (req, res) => {
     metadata(req),
   );
   res.json({ data: invoice, meta: {} });
+});
+
+export const deleteInvoiceController = asyncHandler(async (req, res) => {
+  await deleteInvoice(companyId(req), req.params.id ?? '', metadata(req));
+  res.json({ data: { deleted: true }, meta: {} });
 });

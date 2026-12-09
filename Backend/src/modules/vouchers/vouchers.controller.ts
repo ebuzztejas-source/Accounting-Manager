@@ -6,6 +6,7 @@ import type { RequestMetadata } from '../auth/auth.types.js';
 import {
   approveVoucher,
   createVoucher,
+  deleteVoucher,
   getVoucher,
   listVouchers,
   parseVoucherQuery,
@@ -89,4 +90,9 @@ export const payVoucherController = asyncHandler(async (req, res) => {
 export const voidVoucherController = asyncHandler(async (req, res) => {
   const voucher = await voidVoucher(companyId(req), req.params.id ?? '', metadata(req));
   res.json({ data: voucher, meta: {} });
+});
+
+export const deleteVoucherController = asyncHandler(async (req, res) => {
+  await deleteVoucher(companyId(req), req.params.id ?? '', metadata(req));
+  res.json({ data: { deleted: true }, meta: {} });
 });

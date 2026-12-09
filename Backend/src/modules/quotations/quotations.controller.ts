@@ -7,6 +7,7 @@ import {
   acceptQuotation,
   convertQuotation,
   createQuotation,
+  deleteQuotation,
   getQuotation,
   listQuotations,
   parseQuotationQuery,
@@ -92,4 +93,9 @@ export const rejectQuotationController = transitionController(rejectQuotation);
 export const convertQuotationController = asyncHandler(async (req, res) => {
   const result = await convertQuotation(companyId(req), req.params.id ?? '', metadata(req));
   res.status(201).json({ data: result, meta: {} });
+});
+
+export const deleteQuotationController = asyncHandler(async (req, res) => {
+  await deleteQuotation(companyId(req), req.params.id ?? '', metadata(req));
+  res.json({ data: { deleted: true }, meta: {} });
 });

@@ -13,6 +13,7 @@ import {
   listTransfersController,
   patchBankAccountController,
   previewStatementController,
+  voidTransferController,
 } from './banking.controller.js';
 
 export function createBankingRouter(executor?: Queryable): express.Router {
@@ -65,6 +66,13 @@ export function createBankingRouter(executor?: Queryable): express.Router {
     requireCompany(executor),
     requirePermission('post_document'),
     createTransferController,
+  );
+  router.post(
+    '/bank-transfers/:id/void',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('void_document'),
+    voidTransferController,
   );
   router.post(
     '/bank/statements/preview',

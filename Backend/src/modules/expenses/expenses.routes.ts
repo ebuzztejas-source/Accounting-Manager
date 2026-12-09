@@ -3,6 +3,7 @@ import { authenticate, requireCompany, requirePermission } from '../../auth.js';
 import type { Queryable } from '../../db.js';
 import {
   createExpenseController,
+  deleteExpenseController,
   getExpenseController,
   listExpensesController,
   patchExpenseController,
@@ -53,6 +54,13 @@ export function createExpensesRouter(executor?: Queryable): express.Router {
     requireCompany(executor),
     requirePermission('void_document'),
     voidExpenseController,
+  );
+  router.delete(
+    '/expenses/:id',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('edit_document'),
+    deleteExpenseController,
   );
   return router;
 }

@@ -5,6 +5,7 @@ import { decodeCursor, encodeCursor } from '../../pagination.js';
 import { postJournal, reverseJournal } from '../../lib/posting.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import {
+  deleteDraftRecord,
   getDocPrefixes,
   insertDocumentItems,
   ledgerAmount,
@@ -699,6 +700,32 @@ export async function voidInvoice(
         client,
       );
       return getInvoice(companyId, id, client);
+    },
+  );
+}
+
+export async function deleteInvoice(
+  companyId: string,
+  id: string,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<void> {
+  requireUuid(id, 'id');
+  await withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    async (client) => {
+      await query(
+        `UPDATE quotations SET converted_invoice_id = NULL, status = 'accepted', updated_at = now()
+          WHERE converted_invoice_id = $1 AND company_id = $2`,
+        [id, companyId],
+        client,
+      );
+      await deleteDraftRecord(client, {
+        table: 'invoices',
+        label: 'invoice',
+        attachmentType: 'invoice',
+        companyId,
+        id,
+      });
     },
   );
 }

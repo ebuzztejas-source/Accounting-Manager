@@ -5,6 +5,7 @@ import {
   acceptQuotationController,
   convertQuotationController,
   createQuotationController,
+  deleteQuotationController,
   getQuotationController,
   listQuotationsController,
   patchQuotationController,
@@ -46,6 +47,7 @@ export function createQuotationsRouter(executor?: Queryable): express.Router {
     ['send', sendQuotationController, 'post_document'],
     ['accept', acceptQuotationController, 'post_document'],
     ['reject', rejectQuotationController, 'post_document'],
+    ['void', rejectQuotationController, 'void_document'],
     ['convert', convertQuotationController, 'post_document'],
   ] as const) {
     router.post(
@@ -56,5 +58,12 @@ export function createQuotationsRouter(executor?: Queryable): express.Router {
       controller,
     );
   }
+  router.delete(
+    '/quotations/:id',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('edit_document'),
+    deleteQuotationController,
+  );
   return router;
 }

@@ -2,7 +2,7 @@ import Decimal from 'decimal.js';
 import { AppError } from '../../errors.js';
 import { query, withTx, type Queryable } from '../../db.js';
 import { decodeCursor, encodeCursor, encodeNameCursor, decodeNameCursor, parseLimit } from '../../pagination.js';
-import { postJournal } from '../../lib/posting.js';
+import { postJournal, reverseJournal } from '../../lib/posting.js';
 import { accountsCache } from '../accounts/accounts.service.js';
 
 const uuidPattern =
@@ -465,6 +465,7 @@ export interface TransferView {
   feeAmount: string;
   reference: string | null;
   journalEntryId: string | null;
+  status?: string;
   fromName?: string;
   toName?: string;
   createdAt: unknown;
@@ -476,10 +477,12 @@ const TRANSFER_VIEW_SQL = `SELECT t.id, t.company_id AS "companyId", t.number,
         t.from_account_id AS "fromAccountId", t.to_account_id AS "toAccountId",
         t.amount::text AS amount, t.fee_amount::text AS "feeAmount",
         t.reference, t.journal_entry_id AS "journalEntryId",
+        COALESCE(je.status, 'posted') AS status,
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ba_from.bank_name, ba_from.account_name)), ''), af.name, '') AS "fromName",
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ba_to.bank_name, ba_to.account_name)), ''), at.name, '') AS "toName",
         t.created_at AS "createdAt"
    FROM bank_transfers t
+   LEFT JOIN journal_entries je ON je.id = t.journal_entry_id
    LEFT JOIN bank_accounts ba_from ON ba_from.account_id = t.from_account_id AND ba_from.company_id = t.company_id
    LEFT JOIN bank_accounts ba_to ON ba_to.account_id = t.to_account_id AND ba_to.company_id = t.company_id
    LEFT JOIN accounts af ON af.id = t.from_account_id
@@ -501,14 +504,14 @@ export async function listTransfers(
   const base = `${TRANSFER_VIEW_SQL} WHERE t.company_id = $1`;
   const result = cursor
     ? await query<TransferView>(
-        `${base} AND (t.created_at, t.id) < ($3::timestamptz, $4::uuid)
+      `${base} AND (t.created_at, t.id) < ($3::timestamptz, $4::uuid)
          ORDER BY t.created_at DESC, t.id DESC LIMIT $2`,
-        [companyId, limit + 1, cursor.createdAt, cursor.id],
-      )
+      [companyId, limit + 1, cursor.createdAt, cursor.id],
+    )
     : await query<TransferView>(
-        `${base} ORDER BY t.created_at DESC, t.id DESC LIMIT $2`,
-        [companyId, limit + 1],
-      );
+      `${base} ORDER BY t.created_at DESC, t.id DESC LIMIT $2`,
+      [companyId, limit + 1],
+    );
   const rows = result.rows;
   const page = rows.slice(0, limit);
   const last = page.at(-1);
@@ -601,21 +604,7 @@ export async function createTransfer(
         client,
       );
       const view = await query<TransferView>(
-        `SELECT t.id, t.company_id AS "companyId", t.number,
-                t.transfer_date::text AS "transferDate",
-                ba_from.id AS "fromBankAccountId", ba_to.id AS "toBankAccountId",
-                t.from_account_id AS "fromAccountId", t.to_account_id AS "toAccountId",
-                t.amount::text AS amount, t.fee_amount::text AS "feeAmount",
-                t.reference, t.journal_entry_id AS "journalEntryId",
-                COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ba_from.bank_name, ba_from.account_name)), ''), af.name, '') AS "fromName",
-                COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ba_to.bank_name, ba_to.account_name)), ''), at.name, '') AS "toName",
-                t.created_at AS "createdAt"
-           FROM bank_transfers t
-           LEFT JOIN bank_accounts ba_from ON ba_from.account_id = t.from_account_id AND ba_from.company_id = t.company_id
-           LEFT JOIN bank_accounts ba_to ON ba_to.account_id = t.to_account_id AND ba_to.company_id = t.company_id
-           LEFT JOIN accounts af ON af.id = t.from_account_id
-           LEFT JOIN accounts at ON at.id = t.to_account_id
-          WHERE t.id = $1 AND t.company_id = $2`,
+        `${TRANSFER_VIEW_SQL} WHERE t.id = $1 AND t.company_id = $2`,
         [id, companyId],
         client,
       );
@@ -626,6 +615,53 @@ export async function createTransfer(
         });
       }
       return row;
+    },
+  );
+}
+
+export async function voidTransfer(
+  companyId: string,
+  id: string,
+  body: Record<string, unknown>,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<TransferView> {
+  requireUuid(id, 'id');
+  const reason = optionalText(body.reason, 'reason', 500) ?? 'Bank transfer voided';
+  const reversalDate =
+    body.date === undefined || body.date === null || body.date === ''
+      ? new Date().toISOString().slice(0, 10)
+      : parseDate(body.date, 'date', true);
+  return withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    async (client) => {
+      const existing = await query<{
+        id: string;
+        journalEntryId: string | null;
+      }>(
+        `SELECT id, journal_entry_id AS "journalEntryId"
+           FROM bank_transfers WHERE id = $1 AND company_id = $2 FOR UPDATE`,
+        [id, companyId],
+        client,
+      );
+      const tr = existing.rows[0];
+      if (!tr) {
+        throw new AppError('NOT_FOUND', 'The bank transfer was not found.', {
+          layer: 'repository/SQL',
+        });
+      }
+      if (tr.journalEntryId) {
+        await reverseJournal(client, tr.journalEntryId, {
+          date: reversalDate,
+          reason,
+          userId: metadata.actorUserId,
+        });
+      }
+      const view = await query<TransferView>(
+        `${TRANSFER_VIEW_SQL} WHERE t.id = $1 AND t.company_id = $2`,
+        [id, companyId],
+        client,
+      );
+      return view.rows[0]!;
     },
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
-import { createBankTransfer, listBankAccounts, listBankTransfers } from '../../api/banking';
+import { createBankTransfer, listBankAccounts, listBankTransfers, voidBankTransfer } from '../../api/banking';
 import { listAccounts } from '../../api/accounting';
 import type { BankTransfer } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -12,6 +12,8 @@ import { ErrorBanner } from '../../components/ErrorBanner';
 import { MoneyCell } from '../../components/MoneyCell';
 import { MoneyInput } from '../../components/MoneyInput';
 import { PageHeader } from '../../components/PageHeader';
+import { ReasonDialog } from '../../components/ReasonDialog';
+import { StatusChip } from '../../components/StatusChip';
 import { useToast } from '../../components/Toast';
 import { formatDate, TODAY_ISO } from '../../lib/dates';
 
@@ -28,6 +30,7 @@ export function BankTransfersPage() {
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<BankTransfer | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<unknown>(null);
 
@@ -112,6 +115,24 @@ export function BankTransfersPage() {
     }
   };
 
+  const handleVoid = async (reason: string) => {
+    if (!voidTarget) return;
+    setSaving(true);
+    setFormError(null);
+    try {
+      await voidBankTransfer(voidTarget.id, reason);
+      await qc.invalidateQueries({ queryKey: ['bank-transfers'] });
+      await qc.invalidateQueries({ queryKey: ['bank-accounts'] });
+      await qc.invalidateQueries({ queryKey: ['journal-entries'] });
+      pushToast({ title: 'Transfer voided', message: voidTarget.number, variant: 'info' });
+      setVoidTarget(null);
+    } catch (err) {
+      setFormError(err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const columns: DataTableColumn<BankTransfer>[] = [
     { key: 'number', header: 'Transfer #', render: (r) => <span className="font-medium text-[#1E5AA8]">{r.number}</span> },
     { key: 'date', header: 'Date', render: (r) => <span className="tabular-nums">{formatDate(r.date)}</span> },
@@ -119,6 +140,7 @@ export function BankTransfersPage() {
     { key: 'to', header: 'To Account', render: (r) => r.toAccountName },
     { key: 'ref', header: 'Reference', render: (r) => <span className="font-mono text-xs text-[#64748B]">{r.reference}</span> },
     { key: 'amount', header: 'Amount', align: 'right', render: (r) => <MoneyCell amount={r.amount} className="font-semibold" /> },
+    { key: 'status', header: 'Status', render: (r) => <StatusChip status={r.status ?? 'posted'} /> },
   ];
 
   return (
@@ -221,6 +243,17 @@ export function BankTransfersPage() {
         rows={transfers}
         columns={columns}
         getRowKey={(r) => r.id}
+        rowActions={(r) =>
+          (r.status ?? 'posted') !== 'void' && can('void_document') ? (
+            <button
+              type="button"
+              onClick={() => setVoidTarget(r)}
+              className="text-xs font-medium text-[#B91C1C] hover:underline"
+            >
+              Void
+            </button>
+          ) : null
+        }
         loading={isLoading}
         error={error}
         onRetry={() => refetch()}
@@ -236,6 +269,15 @@ export function BankTransfersPage() {
         loading={saving}
         onConfirm={handleSubmit}
         onCancel={() => setConfirmOpen(false)}
+      />
+
+      <ReasonDialog
+        open={Boolean(voidTarget)}
+        title={`Void transfer ${voidTarget?.number ?? ''}`}
+        description="Voiding reverses the ledger transfer between both accounts."
+        loading={saving}
+        onConfirm={handleVoid}
+        onCancel={() => setVoidTarget(null)}
       />
     </div>
   );

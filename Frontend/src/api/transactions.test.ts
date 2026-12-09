@@ -270,4 +270,68 @@ describe('transactions — real API contract', () => {
     expect(payBody).toMatchObject({ direction: 'paid', contactId: 's-1', amount: '118.00', method: 'cash' });
     expect((payBody.allocations as unknown[])[0]).toEqual({ billId: 'b-1', amount: '118.00' });
   });
+
+  it('delete drafts and void actions call real endpoints with expected payloads', async () => {
+    const { sales, purchases, expenses } = await mod();
+    const calls: string[] = [];
+    server.use(
+      http.delete(`${API}/quotations/q-1`, () => {
+        calls.push('DELETE /quotations/q-1');
+        return ok(null);
+      }),
+      http.post(`${API}/quotations/q-1/void`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        calls.push(`POST /quotations/q-1/void (${String(body.reason)})`);
+        return ok({ id: 'q-1', companyId: COMPANIES.compA, number: 'QUO-0001', contactId: 'c-1', contactName: 'Acme', projectId: null, siteId: null, issueDate: '2026-01-01', validUntil: null, status: 'rejected', currency: 'TZS', exchangeRate: '1', subtotal: '0.00', taxTotal: '0.00', total: '0.00', notes: null, terms: null, convertedInvoiceId: null, items: [], createdAt: '', updatedAt: '' });
+      }),
+      http.delete(`${API}/invoices/inv-1`, () => {
+        calls.push('DELETE /invoices/inv-1');
+        return ok(null);
+      }),
+      http.delete(`${API}/bills/b-1`, () => {
+        calls.push('DELETE /bills/b-1');
+        return ok(null);
+      }),
+      http.delete(`${API}/expenses/exp-1`, () => {
+        calls.push('DELETE /expenses/exp-1');
+        return ok(null);
+      }),
+      http.post(`${API}/expenses/exp-1/void`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        calls.push(`POST /expenses/exp-1/void (${String(body.reason)})`);
+        return ok({ id: 'exp-1', companyId: COMPANIES.compA, number: 'EXP-0001', contactId: null, payee: 'Supp', projectId: null, siteId: null, expenseAccountId: 'acc-1', paidFromAccountId: 'acc-2', expenseDate: '2026-01-01', status: 'void', currency: 'TZS', subtotal: '100.00', taxTotal: '18.00', total: '118.00', description: 'Fuel', notes: null });
+      }),
+      http.delete(`${API}/cash-vouchers/cv-1`, () => {
+        calls.push('DELETE /cash-vouchers/cv-1');
+        return ok(null);
+      }),
+      http.post(`${API}/payments/pay-1/void`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        calls.push(`POST /payments/pay-1/void (${String(body.reason)})`);
+        return ok(null);
+      }),
+    );
+
+    await sales.deleteQuotation('q-1');
+    const voidedQ = await sales.voidQuotation('q-1', 'Expired');
+    expect(voidedQ.status).toBe('void');
+    await sales.deleteInvoice('inv-1');
+    await purchases.deleteBill('b-1');
+    await expenses.deleteExpense('exp-1');
+    const voidedExp = await expenses.transitionExpenseStatus('exp-1', 'void', 'Entered in error');
+    expect(voidedExp.status).toBe('void');
+    await expenses.deleteCashVoucher('cv-1');
+    await sales.voidPayment('pay-1', 'Bounced cheque');
+
+    expect(calls).toEqual([
+      'DELETE /quotations/q-1',
+      'POST /quotations/q-1/void (Expired)',
+      'DELETE /invoices/inv-1',
+      'DELETE /bills/b-1',
+      'DELETE /expenses/exp-1',
+      'POST /expenses/exp-1/void (Entered in error)',
+      'DELETE /cash-vouchers/cv-1',
+      'POST /payments/pay-1/void (Bounced cheque)',
+    ]);
+  });
 });

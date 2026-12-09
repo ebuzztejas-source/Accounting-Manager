@@ -1,5 +1,5 @@
 import { addMoney, cmpMoney, isPositiveMoney, subMoney, sumMoney } from '../lib/money';
-import { apiRequest, isModuleMocked } from './client';
+import { apiRequest, ApiClientError, isModuleMocked } from './client';
 import { uploadPendingReceipt } from './attachments';
 import { billViewToBill, lineItemToBackendItem, type BackendBillView } from './mappers';
 import { assertPermission, mockDelay, paginateKeyset, throwNotFound, throwValidationError } from './mock/helpers';
@@ -30,7 +30,7 @@ interface BackendPaymentView {
   contactId: string; contactName?: string | null;
   accountId: string; accountName?: string | null;
   paymentDate: string; amount: string; method: string;
-  reference: string | null; notes: string | null;
+  reference: string | null; notes: string | null; status?: string;
   allocations?: { invoiceId: string | null; billId: string | null; invoiceNumber?: string | null; billNumber?: string | null; amount: string }[];
 }
 
@@ -62,6 +62,7 @@ function paymentViewToMade(v: BackendPaymentView): PaymentMade {
       allocatedAmount: a.amount,
     })),
     notes: v.notes ?? '',
+    status: v.status === 'void' ? 'void' : 'posted',
   };
 }
 
@@ -263,6 +264,29 @@ export async function voidBill(id: string, reason: string): Promise<Bill> {
     },
   });
   return res.data;
+}
+
+export async function deleteBill(id: string): Promise<void> {
+  await apiRequest<unknown>({
+    method: 'DELETE',
+    url: `/api/v1/bills/${id}`,
+    mockHandler: async ({ role, requestId }) => {
+      await mockDelay();
+      assertPermission(role, 'edit_document', requestId);
+      const idx = mockDb.bills.findIndex((item) => item.id === id);
+      if (idx < 0) throwNotFound('Bill', id, requestId);
+      if (mockDb.bills[idx].status !== 'draft') {
+        throw new ApiClientError(409, {
+          code: 'CONFLICT',
+          message: 'Only draft bills can be deleted.',
+          requestId,
+          layer: 'service',
+        });
+      }
+      mockDb.bills.splice(idx, 1);
+      return { data: null };
+    },
+  });
 }
 
 export async function listPaymentsMade(companyId: string): Promise<PaymentMade[]> {

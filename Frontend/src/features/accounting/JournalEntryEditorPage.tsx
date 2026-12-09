@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { getJournalEntry, listAccounts, reverseJournalEntry, saveJournalEntry } from '../../api/accounting';
-import { isModuleMocked } from '../../api/client';
+import { deleteJournalEntry, getJournalEntry, listAccounts, reverseJournalEntry, saveJournalEntry } from '../../api/accounting';
 import { listProjects } from '../../api/projects';
 import type { JournalLine } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -67,6 +66,7 @@ export function JournalEntryEditorPage() {
   const [formError, setFormError] = useState<unknown>(null);
   const [confirmPost, setConfirmPost] = useState(false);
   const [confirmReverse, setConfirmReverse] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     if (existing) {
@@ -84,8 +84,6 @@ export function JournalEntryEditorPage() {
   const validLineCount = lines.filter((l) => l.accountId && (Number(l.debit) > 0 || Number(l.credit) > 0)).length;
   const isBalanced = isZeroMoney(difference) && Number(totalDebit) > 0 && validLineCount >= 2;
   const isLocked = existing !== undefined && existing.status !== 'draft';
-  // The real backend posts journal entries on create — there is no draft state.
-  const journalsReal = !isModuleMocked('journal-entries');
 
   const updateLine = (idx: number, patch: Partial<JournalLine>) => {
     setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
@@ -94,8 +92,26 @@ export function JournalEntryEditorPage() {
 
   const handleSave = async (postNow: boolean) => {
     setFormError(null);
-    if (lines.some((l) => !l.accountId)) {
+    const activeLines = lines.filter(
+      (l) => l.accountId || Number(l.debit) > 0 || Number(l.credit) > 0,
+    );
+    if (activeLines.length === 0) {
+      setFormError(new Error('Enter at least one journal line before saving.'));
+      setConfirmPost(false);
+      return;
+    }
+    if (activeLines.some((l) => !l.accountId)) {
       setFormError(new Error('Every journal line must have a General Ledger account selected.'));
+      setConfirmPost(false);
+      return;
+    }
+    if (activeLines.some((l) => (Number(l.debit) > 0) === (Number(l.credit) > 0))) {
+      setFormError(new Error('Each journal line must have either a debit or a credit amount greater than zero.'));
+      setConfirmPost(false);
+      return;
+    }
+    if (postNow && activeLines.length < 2) {
+      setFormError(new Error('A posted journal entry requires at least two lines.'));
       setConfirmPost(false);
       return;
     }
@@ -106,7 +122,7 @@ export function JournalEntryEditorPage() {
         date,
         reference,
         memo,
-        lines,
+        lines: activeLines,
         postNow,
       });
       setDirty(false);
@@ -117,12 +133,31 @@ export function JournalEntryEditorPage() {
         message: saved.number,
         variant: 'success',
       });
-      if (isNew) deferredNavigate(`/accounting/journal/${saved.id}`, { replace: true });
+      if (isNew && saved.id) deferredNavigate(`/accounting/journal/${saved.id}`, { replace: true });
     } catch (err) {
       setFormError(err);
     } finally {
       setSaving(false);
       setConfirmPost(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!existing) return;
+    setSaving(true);
+    setFormError(null);
+    try {
+      await deleteJournalEntry(existing.id);
+      setDirty(false);
+      await qc.invalidateQueries({ queryKey: ['journals'] });
+      qc.removeQueries({ queryKey: ['journal', existing.id] });
+      pushToast({ title: 'Journal draft deleted', message: existing.number, variant: 'info' });
+      deferredNavigate('/accounting/journal', { replace: true });
+    } catch (err) {
+      setFormError(err);
+    } finally {
+      setSaving(false);
+      setConfirmDelete(false);
     }
   };
 
@@ -167,7 +202,18 @@ export function JournalEntryEditorPage() {
                 Reverse Entry
               </button>
             )}
-            {!isLocked && !journalsReal && can('edit_journal') && (
+            {!isNew && existing?.status === 'draft' && can('edit_journal') && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmDelete(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete
+              </button>
+            )}
+            {!isLocked && can('edit_journal') && (
               <button
                 type="button"
                 disabled={saving}
@@ -345,7 +391,10 @@ export function JournalEntryEditorPage() {
                       <button
                         type="button"
                         disabled={lines.length <= 2}
-                        onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                        onClick={() => {
+                          setLines((prev) => prev.filter((_, i) => i !== idx));
+                          setDirty(true);
+                        }}
                         className="p-1.5 text-[#64748B] hover:text-[#B91C1C] disabled:opacity-30"
                         aria-label="Remove line"
                       >
@@ -373,7 +422,10 @@ export function JournalEntryEditorPage() {
           <div className="px-4 py-2.5 border-t border-[#E2E8F0]">
             <button
               type="button"
-              onClick={() => setLines((prev) => [...prev, emptyLine()])}
+              onClick={() => {
+                setLines((prev) => [...prev, emptyLine()]);
+                setDirty(true);
+              }}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1E5AA8] hover:underline"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -402,6 +454,17 @@ export function JournalEntryEditorPage() {
         loading={saving}
         onConfirm={handleReverse}
         onCancel={() => setConfirmReverse(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete draft journal entry?"
+        description="This permanently removes this unposted draft journal entry."
+        confirmLabel="Delete Draft"
+        tone="danger"
+        loading={saving}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDelete(false)}
       />
     </div>
   );

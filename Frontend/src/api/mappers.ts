@@ -331,16 +331,17 @@ interface BackendJournalLineView {
 }
 
 export interface BackendJournalEntryView {
-  id: string;
+  id?: string;
+  entryId?: string;
   companyId?: string;
   entryNo: string;
-  entryDate: string;
+  entryDate?: string;
   memo?: string | null;
   sourceType?: string | null;
   sourceId?: string | null;
   projectId?: string | null;
   siteId?: string | null;
-  status: string;
+  status?: string;
   reversesEntryId?: string | null;
   reversedById?: string | null;
   createdBy?: string | null;
@@ -352,13 +353,21 @@ export interface BackendJournalEntryView {
 }
 
 export function journalViewToJournalEntry(v: BackendJournalEntryView): JournalEntry {
-  const status =
-    v.status === 'posted' ? 'posted' : v.status === 'reversed' ? 'reversed' : 'draft';
+  const status: JournalEntry['status'] =
+    v.status === 'posted'
+      ? 'posted'
+      : v.status === 'reversed'
+        ? 'reversed'
+        : v.status === 'void'
+          ? v.reversedById
+            ? 'reversed'
+            : 'void'
+          : 'draft';
   return {
-    id: v.id,
+    id: v.id ?? v.entryId ?? '',
     companyId: v.companyId ?? '',
     number: v.entryNo,
-    date: v.entryDate,
+    date: v.entryDate ?? '',
     reference: '',
     memo: v.memo ?? '',
     status,
@@ -456,6 +465,7 @@ export interface BackendTransferView {
   feeAmount?: string;
   reference?: string | null;
   journalEntryId?: string | null;
+  status?: string;
 }
 
 export function transferViewToBankTransfer(
@@ -476,6 +486,7 @@ export function transferViewToBankTransfer(
     amount: v.amount,
     reference: v.reference ?? '',
     notes: '',
+    status: v.status === 'void' ? 'void' : 'posted',
   };
 }
 

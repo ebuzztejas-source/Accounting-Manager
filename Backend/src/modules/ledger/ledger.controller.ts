@@ -7,10 +7,13 @@ import {
   accountLedger,
   contactLedger,
   createJournalEntry,
+  deleteJournalEntry,
   getJournalEntry,
   listJournalEntries,
   parseJournalQuery,
   parseLedgerFilters,
+  patchJournalEntry,
+  postJournalEntry,
   postOpeningBalances,
   projectLedger,
   reverseJournalEntry,
@@ -67,6 +70,26 @@ export const listJournalEntriesController = asyncHandler(async (req, res) => {
 export const getJournalEntryController = asyncHandler(async (req, res) => {
   const entry = await getJournalEntry(companyId(req), req.params.id ?? '');
   res.json({ data: entry, meta: {} });
+});
+
+export const patchJournalEntryController = asyncHandler(async (req, res) => {
+  const entry = await patchJournalEntry(
+    companyId(req),
+    req.params.id ?? '',
+    requestBody(req),
+    metadata(req),
+  );
+  res.json({ data: entry, meta: {} });
+});
+
+export const postJournalEntryController = asyncHandler(async (req, res) => {
+  const entry = await postJournalEntry(companyId(req), req.params.id ?? '', metadata(req));
+  res.json({ data: entry, meta: {} });
+});
+
+export const deleteJournalEntryController = asyncHandler(async (req, res) => {
+  await deleteJournalEntry(companyId(req), req.params.id ?? '', metadata(req));
+  res.json({ data: { deleted: true }, meta: {} });
 });
 
 export const reverseJournalEntryController = asyncHandler(async (req, res) => {

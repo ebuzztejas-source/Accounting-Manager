@@ -1,19 +1,30 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { listPaymentsMade } from '../../api/purchases';
+import { voidPayment } from '../../api/sales';
 import type { PaymentMade } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
+import { ErrorBanner } from '../../components/ErrorBanner';
 import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
+import { ReasonDialog } from '../../components/ReasonDialog';
+import { StatusChip } from '../../components/StatusChip';
+import { useToast } from '../../components/Toast';
 import { formatDate } from '../../lib/dates';
 import { useListNewShortcut } from '../../lib/useListNewShortcut';
 
 export function PaymentsMadeListPage() {
   const { companyId, can } = useAuth();
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { pushToast } = useToast();
+
+  const [voidTarget, setVoidTarget] = useState<PaymentMade | null>(null);
+  const [voiding, setVoiding] = useState(false);
+  const [actionError, setActionError] = useState<unknown>(null);
 
   const goNew = useCallback(() => navigate('/purchases/payments/new'), [navigate]);
   useListNewShortcut(goNew, can('post_document'));
@@ -23,6 +34,24 @@ export function PaymentsMadeListPage() {
     queryFn: () => listPaymentsMade(companyId || 'comp-mlima'),
     enabled: !!companyId,
   });
+
+  const handleVoid = async (reason: string) => {
+    if (!voidTarget) return;
+    setVoiding(true);
+    setActionError(null);
+    try {
+      await voidPayment(voidTarget.id, reason);
+      await qc.invalidateQueries({ queryKey: ['payments-made'] });
+      await qc.invalidateQueries({ queryKey: ['bills'] });
+      await qc.invalidateQueries({ queryKey: ['dashboard'] });
+      pushToast({ title: 'Payment voided', message: voidTarget.number, variant: 'info' });
+      setVoidTarget(null);
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setVoiding(false);
+    }
+  };
 
   const columns: DataTableColumn<PaymentMade>[] = [
     {
@@ -60,6 +89,12 @@ export function PaymentsMadeListPage() {
       sortValue: (r) => Number(r.amount),
       render: (r) => <MoneyCell amount={r.amount} className="font-semibold" />,
     },
+    {
+      key: 'status',
+      header: 'Status',
+      sortValue: (r) => r.status ?? 'posted',
+      render: (r) => <StatusChip status={r.status ?? 'posted'} />,
+    },
   ];
 
   return (
@@ -81,10 +116,23 @@ export function PaymentsMadeListPage() {
         }
       />
 
+      {actionError ? <ErrorBanner error={actionError} className="mb-4" /> : null}
+
       <DataTable
         rows={rows}
         columns={columns}
         getRowKey={(r) => r.id}
+        rowActions={(r) =>
+          (r.status ?? 'posted') !== 'void' && can('void_document') ? (
+            <button
+              type="button"
+              onClick={() => setVoidTarget(r)}
+              className="text-xs font-medium text-[#B91C1C] hover:underline"
+            >
+              Void
+            </button>
+          ) : null
+        }
         loading={isLoading}
         error={error}
         onRetry={() => refetch()}
@@ -92,6 +140,15 @@ export function PaymentsMadeListPage() {
         emptyDescription="Record a bank or mobile money remittance against open supplier bills."
         emptyActionLabel={can('post_document') ? 'Pay Supplier' : undefined}
         onEmptyAction={can('post_document') ? goNew : undefined}
+      />
+
+      <ReasonDialog
+        open={Boolean(voidTarget)}
+        title={`Void payment ${voidTarget?.number ?? ''}`}
+        description="Voiding reverses the ledger entry and restores open balance on the allocated supplier bills."
+        loading={voiding}
+        onConfirm={handleVoid}
+        onCancel={() => setVoidTarget(null)}
       />
     </div>
   );

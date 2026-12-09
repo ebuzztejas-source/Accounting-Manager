@@ -23,7 +23,7 @@ const ENTITY_TABLES: Record<string, { table: string; draftable: boolean }> = {
   payment: { table: 'payments', draftable: false },
   expense: { table: 'expenses', draftable: true },
   cash_voucher: { table: 'cash_vouchers', draftable: true },
-  journal_entry: { table: 'journal_entries', draftable: false },
+  journal_entry: { table: 'journal_entries', draftable: true },
   employee: { table: 'employees', draftable: false },
   bank_statement: { table: 'bank_statements', draftable: false },
   company: { table: 'companies', draftable: false },
@@ -59,10 +59,10 @@ async function assertEntityInCompany(
     mapping.table === 'companies'
       ? await query<{ id: string }>(`SELECT id FROM companies WHERE id = $1`, [entityId], executor)
       : await query<{ id: string }>(
-          `SELECT id FROM ${mapping.table} WHERE company_id = $1 AND id = $2`,
-          [companyId, entityId],
-          executor,
-        );
+        `SELECT id FROM ${mapping.table} WHERE company_id = $1 AND id = $2`,
+        [companyId, entityId],
+        executor,
+      );
   if (!result.rows[0]) {
     throw new AppError('NOT_FOUND', 'The document was not found.', { layer: 'repository/SQL' });
   }
