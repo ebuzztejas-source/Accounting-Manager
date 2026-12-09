@@ -498,3 +498,39 @@ export async function getLedgerStatement(query: LedgerQuery): Promise<{
   } while (cursor);
   return { openingBalance, closingBalance, rows };
 }
+
+export interface OpeningBalanceLine {
+  accountId: string;
+  debit?: string;
+  credit?: string;
+}
+
+/** POST /opening-balances — posts a dated journal; any Dr/Cr difference auto-posts to Opening Balance Equity. */
+export async function postOpeningBalances(
+  date: string,
+  lines: OpeningBalanceLine[]
+): Promise<{ entryNo: string }> {
+  const res = await apiRequest<{ entryNo: string }, { date: string; lines: Array<Record<string, unknown>> }>({
+    method: 'POST',
+    url: '/api/v1/opening-balances',
+    body: {
+      date,
+      lines: lines.map((l) => {
+        const out: Record<string, unknown> = { account: l.accountId };
+        if (l.debit && Number(l.debit) > 0) out.debit = l.debit;
+        if (l.credit && Number(l.credit) > 0) out.credit = l.credit;
+        return out;
+      }),
+    },
+    financialDocument: true,
+    mapResponse: (data) => {
+      const d = data as { entryNo?: string; entry_no?: string };
+      return { entryNo: d.entryNo ?? d.entry_no ?? '' } as { entryNo: string };
+    },
+    mockHandler: async () => {
+      await mockDelay();
+      return { data: { entryNo: `OPEN-${Date.now()}` } };
+    },
+  });
+  return res.data;
+}

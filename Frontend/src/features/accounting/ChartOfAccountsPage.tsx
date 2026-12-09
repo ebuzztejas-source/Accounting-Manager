@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit2, Plus, Trash2 } from 'lucide-react';
-import { deleteAccount, listAccounts, saveAccount } from '../../api/accounting';
+import { deleteAccount, listAccounts, postOpeningBalances, saveAccount, type OpeningBalanceLine } from '../../api/accounting';
 import type { Account, AccountType } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { Drawer } from '../../components/Drawer';
@@ -10,7 +10,7 @@ import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { Skeleton } from '../../components/Skeleton';
 import { useToast } from '../../components/Toast';
-import { formatTZS, sumMoney } from '../../lib/money';
+import { formatTZS, parseMoneyInput, sumMoney } from '../../lib/money';
 
 const TYPE_LABELS: Record<AccountType, string> = {
   asset: 'Assets',
@@ -36,6 +36,12 @@ export function ChartOfAccountsPage() {
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Opening balances drawer
+  const [obOpen, setObOpen] = useState(false);
+  const [obDate, setObDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [obAmounts, setObAmounts] = useState<Record<string, string>>({});
+  const [obSaving, setObSaving] = useState(false);
 
   const { data: accounts = [], isLoading, error, refetch } = useQuery({
     queryKey: [companyId, 'accounts'],
@@ -99,22 +105,81 @@ export function ChartOfAccountsPage() {
     }
   };
 
+  const obDebitTotal = sumMoney(
+    accounts
+      .filter((a) => a.type === 'asset' || a.type === 'expense')
+      .map((a) => parseMoneyInput(obAmounts[a.id] ?? '0'))
+  );
+  const obCreditTotal = sumMoney(
+    accounts
+      .filter((a) => a.type === 'liability' || a.type === 'equity' || a.type === 'income')
+      .map((a) => parseMoneyInput(obAmounts[a.id] ?? '0'))
+  );
+
+  const handleOpeningBalances = async () => {
+    if (!obDate) return;
+    const lines: OpeningBalanceLine[] = [];
+    for (const a of accounts) {
+      const amt = parseMoneyInput(obAmounts[a.id] ?? '0');
+      if (!amt || Number(amt) === 0) continue;
+      const debitSide = a.type === 'asset' || a.type === 'expense';
+      lines.push(debitSide ? { accountId: a.id, debit: amt } : { accountId: a.id, credit: amt });
+    }
+    if (lines.length === 0) {
+      pushToast({ title: 'Nothing to post', message: 'Enter at least one opening balance.', variant: 'warning' });
+      return;
+    }
+    setObSaving(true);
+    try {
+      const res = await postOpeningBalances(obDate, lines);
+      await qc.invalidateQueries({ queryKey: [companyId, 'accounts'] });
+      setObOpen(false);
+      pushToast({
+        title: 'Opening balances posted',
+        message: `${res.entryNo} — ${lines.length} account${lines.length > 1 ? 's' : ''}`,
+        variant: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: 'Opening balances failed',
+        message: err instanceof Error ? err.message : 'Error',
+        variant: 'error',
+      });
+    } finally {
+      setObSaving(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader
         title="Chart of Accounts"
         subtitle="General ledger account tree grouped by financial statement classification"
         primaryAction={
-          can('manage_settings') ? (
-            <button
-              type="button"
-              onClick={() => openDrawer()}
-              className="inline-flex items-center gap-1.5 h-9 px-4 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px]"
-            >
-              <Plus className="w-4 h-4" />
-              New Account
-            </button>
-          ) : undefined
+          <div className="flex items-center gap-2">
+            {can('edit_journal') ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setObAmounts({});
+                  setObOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 h-9 px-4 text-sm font-medium text-[#0F766E] bg-[#F0FDFA] border border-[#99F6E4] hover:bg-[#CCFBF1] rounded-[6px]"
+              >
+                Opening Balances
+              </button>
+            ) : null}
+            {can('manage_settings') ? (
+              <button
+                type="button"
+                onClick={() => openDrawer()}
+                className="inline-flex items-center gap-1.5 h-9 px-4 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px]"
+              >
+                <Plus className="w-4 h-4" />
+                New Account
+              </button>
+            ) : null}
+          </div>
         }
       />
 
@@ -241,6 +306,84 @@ export function ChartOfAccountsPage() {
               {saving ? 'Saving...' : 'Save Account'}
             </button>
           </div>
+        </div>
+      </Drawer>
+
+      <Drawer
+        open={obOpen}
+        title="Opening Balances"
+        subtitle="Enter the balance each account started with. Assets & expenses post as debits; liabilities, equity & income post as credits. Any difference auto-posts to Opening Balance Equity."
+        onClose={() => setObOpen(false)}
+        widthClass="max-w-3xl"
+      >
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          <div className="flex items-center gap-3">
+            <label className="text-xs font-medium text-[#0F172A]">Opening date</label>
+            <input
+              type="date"
+              value={obDate}
+              onChange={(e) => setObDate(e.target.value)}
+              className="h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+            />
+          </div>
+          <div className="border border-[#E2E8F0] rounded-[6px] overflow-hidden">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="bg-slate-50 border-b border-[#E2E8F0]">
+                  <th className="px-3 py-2 text-left text-xs font-semibold text-[#64748B]">Code</th>
+                  <th className="px-3 py-2 text-left text-xs font-semibold text-[#64748B]">Account</th>
+                  <th className="px-3 py-2 text-left text-xs font-semibold text-[#64748B]">Type</th>
+                  <th className="px-3 py-2 text-right text-xs font-semibold text-[#64748B] w-40">Opening balance</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E8F0]">
+                {accounts.map((a) => (
+                  <tr key={a.id} className="h-10">
+                    <td className="px-3 py-1 font-mono text-xs text-[#64748B]">{a.code}</td>
+                    <td className="px-3 py-1 font-medium text-[#0F172A]">{a.name}</td>
+                    <td className="px-3 py-1 text-xs text-[#64748B]">{TYPE_LABELS[a.type]}</td>
+                    <td className="px-3 py-1">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={obAmounts[a.id] ?? ''}
+                        onChange={(e) =>
+                          setObAmounts((m) => ({ ...m, [a.id]: e.target.value.replace(/[^0-9.,\s-]/g, '') }))
+                        }
+                        placeholder="0"
+                        className="w-full h-8 px-2 text-sm text-right tabular-nums bg-white border border-[#E2E8F0] rounded-[4px]"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-50 border-t border-[#E2E8F0]">
+                  <td colSpan={3} className="px-3 py-2 text-xs font-semibold text-[#0F172A]">Totals (debits / credits)</td>
+                  <td className="px-3 py-2 text-right text-xs font-semibold tabular-nums">
+                    {formatTZS(obDebitTotal)} / {formatTZS(obCreditTotal)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p className="text-[11px] text-[#64748B]">
+            Tip: for the bank account, enter the bank's real balance (e.g. cash at hand, bank balance) on its account —
+            e.g. <strong>1010 Cash on Hand</strong> or the bank ledger account.
+          </p>
+        </div>
+        <div className="px-5 py-3 border-t border-[#E2E8F0] flex justify-end gap-2">
+          <button type="button" onClick={() => setObOpen(false)} className="px-3.5 py-2 text-sm border border-[#E2E8F0] rounded-[6px]">
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={obSaving || !obDate}
+            onClick={handleOpeningBalances}
+            className="px-4 py-2 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-[6px] disabled:opacity-50"
+          >
+            {obSaving ? 'Posting…' : 'Post opening balances'}
+          </button>
         </div>
       </Drawer>
     </div>
