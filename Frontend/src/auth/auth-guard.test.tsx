@@ -36,6 +36,7 @@ const fakeAuth = (overrides: Partial<Parameters<typeof AuthContext.Provider>[0][
   companies: [{ id: 'comp-1', name: 'Co', role: 'viewer' } as Membership],
   companyId: 'comp-1',
   setCompanyId: () => undefined,
+  refreshMemberships: async () => undefined,
   setRole: () => undefined,
   devRole: null,
   isMockMode: false,

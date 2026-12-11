@@ -34,6 +34,8 @@ interface AuthContextValue {
   companies: Membership[];
   companyId: string | null;
   setCompanyId: (id: string) => void;
+  /** Re-fetch /auth/me so memberships (and roles) reflect server state — e.g. after creating a company. */
+  refreshMemberships: () => Promise<void>;
   /** Dev-only role override; ignored when the real backend is in use. */
   setRole: (role: UserRole) => void;
   devRole: UserRole | null;
@@ -198,6 +200,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [queryClient],
   );
 
+  const refreshMemberships = useCallback(async () => {
+    const token = getAccessToken();
+    if (!token) return;
+    const me = await fetchMeGet(token);
+    applyAuthPayload(me);
+  }, [applyAuthPayload]);
+
   const setRole = useCallback((nextRole: UserRole) => {
     if (USE_MOCK) {
       localStorage.setItem(ROLE_KEY, nextRole);
@@ -272,6 +281,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       companies,
       companyId,
       setCompanyId,
+      refreshMemberships,
       setRole,
       devRole,
       isMockMode: USE_MOCK,
@@ -289,6 +299,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       companies,
       companyId,
       setCompanyId,
+      refreshMemberships,
       setRole,
       devRole,
       signIn,

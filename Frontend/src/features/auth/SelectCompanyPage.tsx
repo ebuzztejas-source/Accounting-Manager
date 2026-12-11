@@ -8,7 +8,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { ErrorBanner } from '../../components/ErrorBanner';
 
 export function SelectCompanyPage() {
-  const { companyId, setCompanyId } = useAuth();
+  const { companyId, setCompanyId, refreshMemberships } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
@@ -44,6 +44,10 @@ export function SelectCompanyPage() {
       setCreating(false);
       setForm({ name: '', tin: '', city: '', baseCurrency: 'TZS' });
       setCompanyId(created.id);
+      // Memberships were fetched at login — the new company isn't in them yet,
+      // so without this refresh the active role falls back to 'viewer' and the
+      // certificates page renders read-only.
+      await refreshMemberships();
       navigate('/setup/certificates');
     } catch (err) {
       setFormError(err);
