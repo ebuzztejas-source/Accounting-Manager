@@ -67,6 +67,8 @@ import { NumberingSettingsPage } from './features/settings/NumberingSettingsPage
 import { BackupsPage } from './features/audit/BackupsPage';
 import { DebugLogsPage } from './features/debug/DebugLogsPage';
 
+import { CompanySetupPage } from './features/onboarding/CompanySetupPage';
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -115,6 +117,7 @@ const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <DashboardPage /> },
+      { path: 'setup/certificates', element: <CompanySetupPage /> },
 
       // Sales
       { path: 'sales/quotations', element: <QuotationsListPage /> },

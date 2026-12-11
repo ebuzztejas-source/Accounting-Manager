@@ -43,7 +43,8 @@ export function SelectCompanyPage() {
       await queryClient.invalidateQueries({ queryKey: ['companies'] });
       setCreating(false);
       setForm({ name: '', tin: '', city: '', baseCurrency: 'TZS' });
-      choose(created.id);
+      setCompanyId(created.id);
+      navigate('/setup/certificates');
     } catch (err) {
       setFormError(err);
     } finally {
