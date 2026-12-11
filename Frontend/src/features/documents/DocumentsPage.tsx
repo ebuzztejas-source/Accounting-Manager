@@ -52,6 +52,7 @@ export function DocumentsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [category, setCategory] = useState<string>(DOCUMENT_CATEGORIES[0]);
+  const [customCategory, setCustomCategory] = useState('');
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [filter, setFilter] = useState<string>('all');
   const [q, setQ] = useState('');
@@ -70,6 +71,7 @@ export function DocumentsPage() {
     onSuccess: (doc) => {
       pushToast({ title: 'Document uploaded', message: doc.fileName, variant: 'success' });
       setPendingFile(null);
+      setCustomCategory('');
       if (fileInputRef.current) fileInputRef.current.value = '';
       void qc.invalidateQueries({ queryKey: ['company-documents', companyId] });
     },
@@ -89,6 +91,10 @@ export function DocumentsPage() {
     () => [...new Set(docs.map((d) => d.category).filter((c): c is string => !!c))],
     [docs],
   );
+
+  const effectiveCategory =
+    category === 'Other' && customCategory.trim() ? customCategory.trim() : category;
+  const needsCustomCategory = category === 'Other' && !customCategory.trim();
 
   const visible = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -141,6 +147,16 @@ export function DocumentsPage() {
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
+                {category === 'Other' ? (
+                  <input
+                    type="text"
+                    value={customCategory}
+                    onChange={(e) => setCustomCategory(e.target.value)}
+                    placeholder="Enter category / title, e.g. AGM Minutes"
+                    maxLength={60}
+                    className="mt-1.5 w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+                  />
+                ) : null}
               </div>
               <div>
                 <label htmlFor="doc-file" className="block text-xs font-medium text-[#0F172A] mb-1">
@@ -160,8 +176,8 @@ export function DocumentsPage() {
               </div>
               <button
                 type="button"
-                disabled={!pendingFile || uploadMutation.isPending}
-                onClick={() => pendingFile && uploadMutation.mutate({ file: pendingFile, category })}
+                disabled={!pendingFile || uploadMutation.isPending || needsCustomCategory}
+                onClick={() => pendingFile && uploadMutation.mutate({ file: pendingFile, category: effectiveCategory })}
                 className="w-full h-9 inline-flex items-center justify-center gap-1.5 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px] disabled:opacity-50"
               >
                 <FileUp className="w-4 h-4" />
@@ -192,7 +208,7 @@ export function DocumentsPage() {
               className="h-8 px-2 text-xs bg-white border border-[#E2E8F0] rounded-[6px]"
             >
               <option value="all">All categories</option>
-              {DOCUMENT_CATEGORIES.filter((c) => filter === c || categories.includes(c)).map((c) => (
+              {[...new Set([...DOCUMENT_CATEGORIES, ...categories])].map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
