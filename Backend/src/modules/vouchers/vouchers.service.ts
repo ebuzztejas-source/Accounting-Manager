@@ -45,13 +45,15 @@ const voucherColumns = `v.id, v.company_id AS "companyId", v.voucher_no AS "vouc
   v.voucher_date::text AS "voucherDate", v.payee_name AS "payeeName", v.purpose,
   v.amount::text AS amount, v.project_id AS "projectId", p.name AS "projectName",
   v.site_id AS "siteId", s.name AS "siteName", v.status,
-  v.approved_by AS "approvedBy", v.approved_at AS "approvedAt",
+  COALESCE(u.full_name, u.email, v.approved_by::text) AS "approvedBy",
+  v.approved_at AS "approvedAt",
   v.expense_id AS "expenseId",
   v.created_at AS "createdAt", v.updated_at AS "updatedAt"`;
 
 const voucherJoins = `FROM cash_vouchers v
    LEFT JOIN projects p ON p.id = v.project_id
-   LEFT JOIN sites s ON s.id = v.site_id`;
+   LEFT JOIN sites s ON s.id = v.site_id
+   LEFT JOIN users u ON u.id = v.approved_by`;
 
 const voucherStatuses = new Set(['draft', 'approved', 'paid', 'void']);
 

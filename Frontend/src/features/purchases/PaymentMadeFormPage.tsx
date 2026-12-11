@@ -107,6 +107,12 @@ export function PaymentMadeFormPage() {
       setFormError(new Error('Allocated total cannot exceed payment amount.'));
       return;
     }
+    if (!openBills.some((b) => cmpMoney(allocMap[b.id] ?? '0.00', '0.00') > 0)) {
+      setFormError(
+        new Error('Allocate the payment to at least one bill — enter an amount in "Allocate Amount" or click "Pay full".')
+      );
+      return;
+    }
     setSaving(true);
     try {
       const bank = banks.find((b) => b.id === bankAccountId);
@@ -161,7 +167,20 @@ export function PaymentMadeFormPage() {
           <button
             type="button"
             disabled={saving}
-            onClick={() => setConfirmOpen(true)}
+            onClick={() => {
+              const hasAllocation = openBills.some((b) =>
+                cmpMoney(allocMap[b.id] ?? '0.00', '0.00') > 0
+              );
+              if (!hasAllocation) {
+                setFormError(
+                  new Error(
+                    'Allocate the payment to at least one bill — enter an amount in "Allocate Amount" or click "Pay full".'
+                  )
+                );
+                return;
+              }
+              setConfirmOpen(true);
+            }}
             className="h-9 px-4 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px]"
           >
             Post Payment
