@@ -118,6 +118,7 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <DashboardPage /> },
       { path: 'setup/certificates', element: <CompanySetupPage /> },
+      { path: 'certificates', element: <CompanySetupPage /> },
 
       // Sales
       { path: 'sales/quotations', element: <QuotationsListPage /> },

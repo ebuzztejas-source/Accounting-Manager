@@ -137,8 +137,8 @@ export function CompanySetupPage() {
   return (
     <div className="max-w-3xl mx-auto">
       <PageHeader
-        title="Company Setup — Certificates"
-        subtitle="Upload your company's registration certificates and legal documents. You can skip this and add them later from Documents."
+        title="Company Certificates"
+        subtitle="Upload your company's registration certificates and legal documents. At least one upload is required to continue."
       />
 
       {error ? <ErrorBanner error={error} className="mb-4" /> : null}
@@ -246,18 +246,17 @@ export function CompanySetupPage() {
         </div>
       ) : null}
 
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-[#64748B]">
+          {docs.length === 0
+            ? 'Upload at least one certificate to continue.'
+            : `${docs.length} document${docs.length === 1 ? '' : 's'} uploaded — you can add more later from this page or Documents.`}
+        </p>
         <button
           type="button"
+          disabled={docs.length === 0}
           onClick={() => navigate('/')}
-          className="h-9 px-4 text-sm font-medium text-[#475569] hover:bg-[#F1F5F9] rounded-[6px]"
-        >
-          Skip for now — go to dashboard
-        </button>
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="h-9 px-4 inline-flex items-center gap-1.5 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px]"
+          className="h-9 px-4 inline-flex items-center gap-1.5 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px] disabled:opacity-50"
         >
           Continue to dashboard
           <ArrowRight className="w-4 h-4" />

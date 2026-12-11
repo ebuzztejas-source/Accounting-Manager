@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import logo from '../assets/logo.png';
 import {
+  Award,
   BarChart3,
   BookOpen,
   ChevronDown,
@@ -79,6 +80,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   { id: 'receipts', label: 'Receipts', icon: Receipt, to: '/receipts' },
   { id: 'documents', label: 'Documents', icon: FolderOpen, to: '/documents' },
+  { id: 'certificates', label: 'Certificates', icon: Award, to: '/certificates' },
   { id: 'cashregister', label: 'Cash Register', icon: Wallet, to: '/cash-register' },
   { id: 'contacts', label: 'Contacts', icon: Users, to: '/contacts' },
   { id: 'projects', label: 'Projects', icon: FolderKanban, to: '/projects' },
