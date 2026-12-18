@@ -49,7 +49,9 @@ export interface BillView {
   contactId: string;
   contactName?: string | null;
   projectId: string | null;
+  projectName?: string | null;
   siteId: string | null;
+  siteName?: string | null;
   billDate: string;
   dueDate: string;
   status: string;
@@ -70,7 +72,8 @@ export interface BillView {
 
 const billColumns = `b.id, b.company_id AS "companyId", b.number,
   b.supplier_bill_no AS "supplierBillNo", b.contact_id AS "contactId",
-  c.name AS "contactName", b.project_id AS "projectId", b.site_id AS "siteId",
+  c.name AS "contactName", b.project_id AS "projectId", p.name AS "projectName",
+  b.site_id AS "siteId", s.name AS "siteName",
   b.bill_date::text AS "billDate", b.due_date::text AS "dueDate", b.status,
   b.currency, b.exchange_rate::text AS "exchangeRate",
   b.subtotal::text AS subtotal, b.tax_total::text AS "taxTotal", b.total::text AS total,
@@ -185,6 +188,8 @@ export async function listBills(
   const result = await query<BillView>(
     `SELECT ${billColumns}
        FROM bills b JOIN contacts c ON c.id = b.contact_id
+       LEFT JOIN projects p ON p.id = b.project_id
+       LEFT JOIN sites s ON s.id = b.site_id
       WHERE ${conditions.join(' AND ')}
       ORDER BY b.bill_date DESC, b.id DESC
       LIMIT $${values.length}`,
@@ -207,6 +212,8 @@ export async function getBill(
   const result = await query<BillView>(
     `SELECT ${billColumns} FROM bills b
        JOIN contacts c ON c.id = b.contact_id
+       LEFT JOIN projects p ON p.id = b.project_id
+       LEFT JOIN sites s ON s.id = b.site_id
       WHERE b.id = $1 AND b.company_id = $2`,
     [id, companyId],
     executor,

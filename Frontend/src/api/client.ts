@@ -219,7 +219,10 @@ export async function apiRequest<TResponse, TBody = unknown>(
       throw new ApiClientError(res.status, errPayload);
     }
 
-    const json = (await res.json()) as ApiResponse<TResponse>;
+    const text = await res.text();
+    const json = (
+      text ? JSON.parse(text) : { data: null, meta: {} }
+    ) as ApiResponse<TResponse>;
     if (options.mapResponse) {
       json.data = options.mapResponse(json.data, json.meta) as TResponse;
     }

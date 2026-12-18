@@ -32,9 +32,12 @@ export interface ExpenseView {
   paidFromAccountCode?: string | null;
   paidFromAccountName?: string | null;
   projectId: string | null;
+  projectName?: string | null;
   siteId: string | null;
+  siteName?: string | null;
   amount: string;
   taxAmount: string;
+  vatTreatment: string;
   total: string;
   method: string;
   reference: string | null;
@@ -53,8 +56,10 @@ const expenseColumns = `e.id, e.company_id AS "companyId", e.number,
   ea.code AS "expenseAccountCode", ea.name AS "expenseAccountName",
   e.paid_from_account_id AS "paidFromAccountId",
   pa.code AS "paidFromAccountCode", pa.name AS "paidFromAccountName",
-  e.project_id AS "projectId", e.site_id AS "siteId",
-  e.amount::text AS amount, e.tax_amount::text AS "taxAmount", e.total::text AS total,
+  e.project_id AS "projectId", p.name AS "projectName",
+  e.site_id AS "siteId", s.name AS "siteName",
+  e.amount::text AS amount, e.tax_amount::text AS "taxAmount",
+  e.vat_treatment AS "vatTreatment", e.total::text AS total,
   e.method, e.reference, e.description, e.status,
   e.journal_entry_id AS "journalEntryId", e.void_reason AS "voidReason",
   e.created_at AS "createdAt", e.updated_at AS "updatedAt"`;
@@ -62,10 +67,14 @@ const expenseColumns = `e.id, e.company_id AS "companyId", e.number,
 const expenseJoins = `FROM expenses e
    LEFT JOIN contacts pc ON pc.id = e.payee_contact_id
    JOIN accounts ea ON ea.id = e.expense_account_id
-   JOIN accounts pa ON pa.id = e.paid_from_account_id`;
+   JOIN accounts pa ON pa.id = e.paid_from_account_id
+   LEFT JOIN projects p ON p.id = e.project_id
+   LEFT JOIN sites s ON s.id = e.site_id`;
 
 const methods = new Set(['cash', 'bank', 'mobile_money', 'cheque']);
 const expenseStatuses = new Set(['draft', 'posted', 'void']);
+export const vatTreatments = new Set(['standard', 'exempt', 'non_creditable']);
+export type VatTreatment = 'standard' | 'exempt' | 'non_creditable';
 
 export function parseExpenseQuery(input: Record<string, unknown>) {
   const filters: {
@@ -74,6 +83,7 @@ export function parseExpenseQuery(input: Record<string, unknown>) {
     to?: string;
     projectId?: string;
     siteId?: string;
+    vatTreatment?: string;
     q?: string;
   } = {};
   if (input.status !== undefined) {
@@ -94,6 +104,14 @@ export function parseExpenseQuery(input: Record<string, unknown>) {
   const siteId = optionalUuid(input.siteId, 'siteId');
   if (projectId) filters.projectId = projectId;
   if (siteId) filters.siteId = siteId;
+  if (input.vatTreatment !== undefined && input.vatTreatment !== null && input.vatTreatment !== '') {
+    if (typeof input.vatTreatment !== 'string' || !vatTreatments.has(input.vatTreatment)) {
+      throw new AppError('VALIDATION_ERROR', 'vatTreatment must be standard, exempt or non_creditable.', {
+        layer: 'route/validation',
+      });
+    }
+    filters.vatTreatment = input.vatTreatment;
+  }
   if (input.q !== undefined && input.q !== '') {
     if (typeof input.q !== 'string' || input.q.length > 200) {
       throw new AppError('VALIDATION_ERROR', 'q must be a string up to 200 chars.', {
@@ -139,6 +157,10 @@ export async function listExpenses(
   if (filters.siteId) {
     values.push(filters.siteId);
     conditions.push(`e.site_id = $${values.length}::uuid`);
+  }
+  if (filters.vatTreatment) {
+    values.push(filters.vatTreatment);
+    conditions.push(`e.vat_treatment = $${values.length}`);
   }
   if (filters.q) {
     values.push(`%${filters.q}%`);
@@ -198,6 +220,7 @@ export interface ExpenseInput {
   siteId: string | null;
   amount: Decimal;
   taxAmount: Decimal;
+  vatTreatment: VatTreatment;
   method: string;
   reference: string | null;
   description: string | null;
@@ -217,6 +240,18 @@ export function parseExpenseBody(body: Record<string, unknown>): ExpenseInput {
       : money(body.taxAmount, 'taxAmount');
   if (taxAmount.isNegative()) {
     throw new AppError('VALIDATION_ERROR', 'taxAmount cannot be negative.', {
+      layer: 'route/validation',
+    });
+  }
+  const vatRaw = body.vatTreatment ?? body.vat_treatment;
+  const vatTreatment = vatRaw === undefined || vatRaw === null || vatRaw === '' ? 'standard' : vatRaw;
+  if (typeof vatTreatment !== 'string' || !vatTreatments.has(vatTreatment)) {
+    throw new AppError('VALIDATION_ERROR', 'vatTreatment must be standard, exempt or non_creditable.', {
+      layer: 'route/validation',
+    });
+  }
+  if (vatTreatment === 'exempt' && taxAmount.greaterThan(0)) {
+    throw new AppError('VALIDATION_ERROR', 'An exempt expense cannot carry VAT.', {
       layer: 'route/validation',
     });
   }
@@ -253,6 +288,7 @@ export function parseExpenseBody(body: Record<string, unknown>): ExpenseInput {
     siteId: optionalUuid(body.siteId ?? body.site_id, 'siteId'),
     amount,
     taxAmount,
+    vatTreatment: vatTreatment as VatTreatment,
     method,
     reference: optionalText(body.reference, 'reference', 200),
     description: optionalText(body.description, 'description', 2000),
@@ -353,10 +389,10 @@ async function insertExpenseRow(
     `INSERT INTO expenses
        (company_id, number, expense_date, payee_contact_id, payee_name,
         expense_account_id, paid_from_account_id, project_id, site_id,
-        amount, tax_amount, total, method, reference, description,
+        amount, tax_amount, vat_treatment, total, method, reference, description,
         status, created_by)
      VALUES ($1, 'DRAFT-' || gen_random_uuid()::text, $2::date, $3, $4,
-             $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'draft', $15)
+             $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'draft', $16)
      RETURNING id`,
     [
       companyId,
@@ -369,6 +405,7 @@ async function insertExpenseRow(
       input.siteId,
       round2(input.amount),
       round2(input.taxAmount),
+      input.vatTreatment,
       input.total,
       input.method,
       input.reference,
@@ -400,6 +437,7 @@ async function postExpenseInTx(
     taxAmount: string;
     total: string;
     expenseAccountId: string;
+    vatTreatment: string;
     paidFromAccountId: string;
     payeeContactId: string | null;
     projectId: string | null;
@@ -407,7 +445,8 @@ async function postExpenseInTx(
   }>(
     `SELECT id, status, expense_date::text AS "expenseDate",
             amount::text AS amount, tax_amount::text AS "taxAmount",
-            total::text AS total, expense_account_id AS "expenseAccountId",
+            vat_treatment AS "vatTreatment", total::text AS total,
+            expense_account_id AS "expenseAccountId",
             paid_from_account_id AS "paidFromAccountId",
             payee_contact_id AS "payeeContactId",
             project_id AS "projectId", site_id AS "siteId"
@@ -426,17 +465,22 @@ async function postExpenseInTx(
     });
   }
   await assertReceiptIfRequired(executor, companyId, 'expense', id, expense.total);
+  // Non-creditable VAT is not recoverable, so it is absorbed into the expense cost
+  // instead of being posted to the input-VAT account.
+  const expenseDebit =
+    expense.vatTreatment === 'non_creditable' ? expense.total : expense.amount;
   const lines: Record<string, unknown>[] = [
     {
       account: expense.expenseAccountId,
-      debit: expense.amount,
+      debit: expenseDebit,
       contactId: expense.payeeContactId,
       projectId: expense.projectId,
       siteId: expense.siteId,
-      description: 'Expense',
+      description:
+        expense.vatTreatment === 'non_creditable' ? 'Expense (incl. non-creditable VAT)' : 'Expense',
     },
   ];
-  if (new Decimal(expense.taxAmount).greaterThan(0)) {
+  if (expense.vatTreatment !== 'non_creditable' && new Decimal(expense.taxAmount).greaterThan(0)) {
     lines.push({
       systemKey: 'VAT_INPUT',
       debit: expense.taxAmount,
@@ -552,8 +596,8 @@ export async function patchExpense(
       await query(
         `UPDATE expenses SET expense_date=$3::date, payee_contact_id=$4, payee_name=$5,
            expense_account_id=$6, paid_from_account_id=$7, project_id=$8, site_id=$9,
-           amount=$10, tax_amount=$11, total=$12, method=$13, reference=$14,
-           description=$15
+           amount=$10, tax_amount=$11, vat_treatment=$16, total=$12, method=$13,
+           reference=$14, description=$15
          WHERE id=$1 AND company_id=$2`,
         [
           id,
@@ -571,6 +615,7 @@ export async function patchExpense(
           input.method,
           input.reference,
           input.description,
+          input.vatTreatment,
         ],
         client,
       );

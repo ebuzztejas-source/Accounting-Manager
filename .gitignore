@@ -3,3 +3,6 @@
 TESTING-GUIDE.md
 bank-statement-*.csv
 DEPLOYMENT.md
+
+# Sample import files (local testing)
+sample-bills-import.csv

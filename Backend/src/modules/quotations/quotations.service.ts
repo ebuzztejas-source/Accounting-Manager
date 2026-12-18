@@ -29,7 +29,9 @@ export interface QuotationView {
   contactId: string;
   contactName?: string | null;
   projectId: string | null;
+  projectName?: string | null;
   siteId: string | null;
+  siteName?: string | null;
   issueDate: string;
   validUntil: string | null;
   status: string;
@@ -60,7 +62,8 @@ export interface QuotationItemView {
 }
 
 const quotationColumns = `q.id, q.company_id AS "companyId", q.number, q.contact_id AS "contactId",
-  c.name AS "contactName", q.project_id AS "projectId", q.site_id AS "siteId",
+  c.name AS "contactName", q.project_id AS "projectId", p.name AS "projectName",
+  q.site_id AS "siteId", s.name AS "siteName",
   q.issue_date::text AS "issueDate", q.valid_until::text AS "validUntil",
   q.status, q.currency, q.exchange_rate::text AS "exchangeRate",
   q.subtotal::text AS subtotal, q.tax_total::text AS "taxTotal", q.total::text AS total,
@@ -128,6 +131,8 @@ export async function listQuotations(
   const result = await query<QuotationView>(
     `SELECT ${quotationColumns}
        FROM quotations q JOIN contacts c ON c.id = q.contact_id
+       LEFT JOIN projects p ON p.id = q.project_id
+       LEFT JOIN sites s ON s.id = q.site_id
       WHERE ${conditions.join(' AND ')}
       ORDER BY q.created_at DESC, q.id DESC
       LIMIT $${values.length}`,
@@ -239,6 +244,8 @@ export async function getQuotation(
   const result = await query<QuotationView>(
     `SELECT ${quotationColumns} FROM quotations q
        JOIN contacts c ON c.id = q.contact_id
+       LEFT JOIN projects p ON p.id = q.project_id
+       LEFT JOIN sites s ON s.id = q.site_id
       WHERE q.id = $1 AND q.company_id = $2`,
     [id, companyId],
     executor,

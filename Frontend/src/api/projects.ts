@@ -69,6 +69,11 @@ async function fetchSites(projectId: string): Promise<Site[]> {
   return res.data;
 }
 
+/** Sites belong to a single project — list endpoints don't embed them. */
+export async function listProjectSites(projectId: string): Promise<Site[]> {
+  return fetchSites(projectId);
+}
+
 export async function getProject(id: string): Promise<Project> {
   const res = await apiRequest<Project>({
     method: 'GET',

@@ -9,6 +9,8 @@ import { isModuleMocked } from '../../api/client';
 import type { AttachmentItem, Bill, LineItem } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AttachmentDropzone } from '../../components/AttachmentDropzone';
+import { AttachmentPreviewDialog } from '../../components/AttachmentPreviewDialog';
+import { useAttachmentActions } from '../../components/useAttachmentActions';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ContactPicker } from '../../components/ContactPicker';
 import { DatePicker } from '../../components/DatePicker';
@@ -70,6 +72,7 @@ export function BillEditorPage() {
     queryFn: () => listEntityAttachments('bill', id!),
     enabled: !isNew && !!id && !isModuleMocked('bills'),
   });
+  const attActions = useAttachmentActions('bill', isNew ? undefined : id);
 
   useEffect(() => {
     if (existing) {
@@ -318,6 +321,8 @@ export function BillEditorPage() {
                   error={receiptError}
                   readOnly={isLocked}
                   helperText="Required before saving or posting. Supports JPG, PNG, SVG, or PDF."
+                  onPreviewItem={attActions.setPreview}
+                  onRemoveItem={attActions.removeItem}
                   onChange={(att) => {
                     setReceiptAttachment(att);
                     setReceiptError('');
@@ -534,6 +539,13 @@ export function BillEditorPage() {
         loading={saving}
         onConfirm={handleDelete}
         onCancel={() => setConfirmDeleteOpen(false)}
+      />
+
+      <AttachmentPreviewDialog
+        attachment={attActions.preview}
+        onClose={() => attActions.setPreview(null)}
+        onRename={attActions.rename}
+        onDelete={attActions.remove}
       />
     </div>
   );

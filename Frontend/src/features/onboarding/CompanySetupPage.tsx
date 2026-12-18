@@ -1,14 +1,16 @@
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, FileUp, Trash2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Eye, FileUp, Trash2 } from 'lucide-react';
 import {
   deleteAttachment,
   listCompanyDocuments,
+  updateVaultDocument,
   uploadCompanyDocument,
   type CompanyDocument,
 } from '../../api/attachments';
 import { useAuth } from '../../auth/AuthContext';
+import { AttachmentPreviewDialog } from '../../components/AttachmentPreviewDialog';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { PageHeader } from '../../components/PageHeader';
 import { Skeleton } from '../../components/Skeleton';
@@ -71,6 +73,7 @@ export function CompanySetupPage() {
   const [customName, setCustomName] = useState('');
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [previewDoc, setPreviewDoc] = useState<CompanyDocument | null>(null);
 
   const docsQuery = useQuery({
     queryKey: ['company-documents', companyId],
@@ -230,6 +233,14 @@ export function CompanySetupPage() {
                 <span className="text-xs text-[#64748B] whitespace-nowrap">
                   {d.category ?? 'Other'} · {formatDate(d.uploadedAt)}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(d)}
+                  className="text-[#1E5AA8] hover:bg-[#EFF6FF] rounded-[4px] p-1"
+                  title="Preview"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                </button>
                 {can('edit_document') ? (
                   <button
                     type="button"
@@ -262,6 +273,43 @@ export function CompanySetupPage() {
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>
+
+      <AttachmentPreviewDialog
+        attachment={
+          previewDoc
+            ? {
+                id: previewDoc.id,
+                fileName: previewDoc.title ?? previewDoc.fileName,
+                mimeType: previewDoc.mimeType,
+                sizeBytes: previewDoc.sizeBytes,
+                uploadedAt: previewDoc.uploadedAt,
+                previewUrl: '',
+              }
+            : null
+        }
+        onClose={() => setPreviewDoc(null)}
+        onRename={
+          can('edit_document') && previewDoc
+            ? async (newName) => {
+                await updateVaultDocument(previewDoc.id, { title: newName });
+                void qc.invalidateQueries({ queryKey: ['company-documents', companyId] });
+                void qc.invalidateQueries({ queryKey: ['vault-documents'] });
+                pushToast({ title: 'Document renamed', variant: 'success' });
+              }
+            : undefined
+        }
+        onDelete={
+          can('edit_document') && previewDoc
+            ? async () => {
+                await deleteAttachment(previewDoc.id);
+                setPreviewDoc(null);
+                void qc.invalidateQueries({ queryKey: ['company-documents', companyId] });
+                void qc.invalidateQueries({ queryKey: ['vault-documents'] });
+                pushToast({ title: 'Document deleted', variant: 'success' });
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

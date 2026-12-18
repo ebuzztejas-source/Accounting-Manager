@@ -18,6 +18,7 @@ export function ExpensesListPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
+  const [vatTreatment, setVatTreatment] = useState('all');
   const [extraRows, setExtraRows] = useState<Expense[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -28,11 +29,11 @@ export function ExpensesListPage() {
   useEffect(() => {
     setExtraRows([]);
     setCursor(null);
-  }, [companyId, search, status]);
+  }, [companyId, search, status, vatTreatment]);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['expenses', companyId, status, search],
-    queryFn: () => listExpenses({ companyId: companyId || 'comp-mlima', status, search, limit: 15 }),
+    queryKey: ['expenses', companyId, status, vatTreatment, search],
+    queryFn: () => listExpenses({ companyId: companyId || 'comp-mlima', status, vatTreatment, search, limit: 15 }),
     enabled: !!companyId,
   });
 
@@ -44,7 +45,7 @@ export function ExpensesListPage() {
     if (!nextCursor || !companyId) return;
     setLoadingMore(true);
     try {
-      const res = await listExpenses({ companyId, status, search, cursor: nextCursor, limit: 15 });
+      const res = await listExpenses({ companyId, status, vatTreatment, search, cursor: nextCursor, limit: 15 });
       setExtraRows((prev) => [...prev, ...res.items]);
       setCursor(res.meta.nextCursor ?? null);
     } finally {
@@ -84,6 +85,24 @@ export function ExpensesListPage() {
           {r.siteName && <div className="text-xs text-[#64748B]">{r.siteName}</div>}
         </div>
       ),
+    },
+    {
+      key: 'vatTreatment',
+      header: 'VAT',
+      render: (r) => {
+        const t = r.vatTreatment ?? 'standard';
+        if (t === 'exempt') {
+          return <span className="text-xs font-medium px-2 py-0.5 rounded border bg-amber-50 text-[#B45309] border-amber-200">Exempt</span>;
+        }
+        if (t === 'non_creditable') {
+          return <span className="text-xs font-medium px-2 py-0.5 rounded border bg-orange-50 text-[#C2410C] border-orange-200">Non-creditable</span>;
+        }
+        return Number(r.vatAmount) > 0 ? (
+          <span className="text-xs text-[#64748B]">VAT {r.vatAmount}</span>
+        ) : (
+          <span className="text-xs text-[#CBD5E1]">—</span>
+        );
+      },
     },
     {
       key: 'status',
@@ -130,6 +149,17 @@ export function ExpensesListPage() {
           <option value="approved">Approved</option>
           <option value="paid">Paid</option>
           <option value="void">Void</option>
+        </select>
+        <select
+          aria-label="Filter by VAT treatment"
+          value={vatTreatment}
+          onChange={(e) => setVatTreatment(e.target.value)}
+          className="h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+        >
+          <option value="all">All VAT treatments</option>
+          <option value="standard">VAT Purchase</option>
+          <option value="exempt">Exempt</option>
+          <option value="non_creditable">Non-creditable VAT</option>
         </select>
       </FilterBar>
 

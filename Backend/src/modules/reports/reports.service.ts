@@ -307,6 +307,7 @@ export async function vatReport(
                 COUNT(*)::int
            FROM expenses x
           WHERE x.company_id = $1 AND x.status = 'posted' AND x.tax_amount > 0
+            AND x.vat_treatment <> 'non_creditable'
             AND x.expense_date BETWEEN $2::date AND $3::date
           GROUP BY 1
        ) t ORDER BY month, kind`,

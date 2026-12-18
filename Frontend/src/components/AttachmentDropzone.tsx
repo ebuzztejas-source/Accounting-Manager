@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { FileText, Trash2, Upload } from 'lucide-react';
+import { Eye, FileText, Pencil, Trash2, Upload } from 'lucide-react';
 import type { AttachmentItem } from '../api/types';
 import { generateReceiptSvgDataUrl } from '../lib/receiptPreview';
 
@@ -11,6 +11,10 @@ interface AttachmentDropzoneProps {
   error?: string;
   readOnly?: boolean;
   helperText?: string;
+  /** Opens the preview/manage dialog for a persisted attachment. */
+  onPreviewItem?: (item: AttachmentItem) => void;
+  /** Deletes a persisted (already-uploaded) attachment; return false to keep it. */
+  onRemoveItem?: (item: AttachmentItem) => Promise<boolean | void>;
 }
 
 export function AttachmentDropzone({
@@ -21,6 +25,8 @@ export function AttachmentDropzone({
   error,
   readOnly,
   helperText,
+  onPreviewItem,
+  onRemoveItem,
 }: AttachmentDropzoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -89,14 +95,48 @@ export function AttachmentDropzone({
             </div>
           </div>
           {!readOnly && (
-            <button
-              type="button"
-              onClick={() => onChange(null)}
-              className="p-1.5 text-[#64748B] hover:text-[#B91C1C] rounded-[6px]"
-              aria-label="Remove attachment"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              {onPreviewItem ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onPreviewItem(value)}
+                    className="p-1.5 text-[#64748B] hover:text-[#1E5AA8] rounded-[6px]"
+                    aria-label="Preview attachment"
+                    title="Preview"
+                  >
+                    <Eye className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onPreviewItem(value)}
+                    className="p-1.5 text-[#64748B] hover:text-[#0F172A] rounded-[6px]"
+                    aria-label="Rename attachment"
+                    title="Rename"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                </>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  if (value.file || !onRemoveItem) {
+                    onChange(null);
+                    return;
+                  }
+                  void onRemoveItem(value)
+                    .then((ok) => {
+                      if (ok !== false) onChange(null);
+                    })
+                    .catch(() => undefined);
+                }}
+                className="p-1.5 text-[#64748B] hover:text-[#B91C1C] rounded-[6px]"
+                aria-label="Remove attachment"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
           )}
         </div>
       ) : (

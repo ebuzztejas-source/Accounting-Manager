@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, FileImage, FileText, LayoutGrid, List, Download, ZoomIn, ZoomOut } from 'lucide-react';
 import { getAttachmentDownloadUrl } from '../../api/attachments';
-import { listProjects } from '../../api/projects';
+import { listProjectSites, listProjects } from '../../api/projects';
 import { listReceipts } from '../../api/receipts';
 import type { ReceiptLibraryItem } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -44,6 +44,11 @@ export function ReceiptsLibraryPage() {
   });
 
   const selectedProject = projects.find((p) => p.id === projectId);
+  const { data: projectSites = [] } = useQuery({
+    queryKey: ['project-sites', companyId, projectId],
+    queryFn: () => listProjectSites(projectId),
+    enabled: !!companyId && !!projectId,
+  });
 
   const { data: receipts = [], isLoading, error, refetch } = useQuery({
     queryKey: ['receipts', companyId, search, fromDate, toDate, supplier, projectId, siteId, minAmount, maxAmount, documentType],
@@ -188,7 +193,7 @@ export function ReceiptsLibraryPage() {
             className="h-9 px-2 text-xs bg-white border border-[#E2E8F0] rounded-[6px]"
           >
             <option value="">All sites</option>
-            {selectedProject.sites.map((s) => (
+            {projectSites.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>

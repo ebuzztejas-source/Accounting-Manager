@@ -186,7 +186,8 @@ export interface BackendDocItem {
 export interface BackendInvoiceView {
   id: string; companyId: string; number: string;
   contactId: string; contactName?: string | null;
-  projectId: string | null; siteId: string | null; quotationId?: string | null;
+  projectId: string | null; projectName?: string | null;
+  siteId: string | null; siteName?: string | null; quotationId?: string | null;
   issueDate: string; dueDate: string; status: string; currency: string;
   exchangeRate?: string; subtotal: string; taxTotal: string; total: string;
   amountPaid: string; balance: string;
@@ -242,9 +243,9 @@ function docBase(v: BackendInvoiceView) {
     clientId: v.contactId,
     clientName: v.contactName ?? '',
     projectId: v.projectId ?? '',
-    projectName: '',
+    projectName: v.projectName ?? '',
     siteId: v.siteId ?? undefined,
-    siteName: undefined,
+    siteName: v.siteName ?? undefined,
     issueDate: v.issueDate,
     currency: v.currency,
     status: DOC_STATUS_MAP[v.status] ?? 'draft',
@@ -301,7 +302,9 @@ export function billViewToBill(v: BackendBillView): Bill {
     supplierId: v.contactId,
     supplierName: v.contactName ?? '',
     projectId: v.projectId ?? '',
-    projectName: '',
+    projectName: v.projectName ?? '',
+    siteId: v.siteId ?? undefined,
+    siteName: v.siteName ?? undefined,
     issueDate: v.billDate,
     dueDate: v.dueDate,
     paidAmount: v.amountPaid,

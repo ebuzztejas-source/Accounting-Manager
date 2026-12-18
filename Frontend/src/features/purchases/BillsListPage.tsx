@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Plus, Upload } from 'lucide-react';
 import { listBills } from '../../api/purchases';
 import type { Bill } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -113,16 +113,28 @@ export function BillsListPage() {
         title="Supplier Bills"
         subtitle="Material deliveries, plant hire, and subcontractor bills with EFD receipts (press N for new)"
         primaryAction={
-          can('create_document') ? (
-            <button
-              type="button"
-              onClick={goNew}
-              className="inline-flex items-center gap-1.5 h-9 px-4 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px]"
-            >
-              <Plus className="w-4 h-4" />
-              New Bill
-            </button>
-          ) : undefined
+          <div className="flex items-center gap-2">
+            {can('create_document') ? (
+              <button
+                type="button"
+                onClick={() => navigate('/purchases/bills/import')}
+                className="inline-flex items-center gap-1.5 h-9 px-4 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
+              >
+                <Upload className="w-4 h-4" />
+                Import CSV
+              </button>
+            ) : null}
+            {can('create_document') ? (
+              <button
+                type="button"
+                onClick={goNew}
+                className="inline-flex items-center gap-1.5 h-9 px-4 text-sm font-medium text-white bg-[#1E5AA8] hover:bg-[#174A8C] rounded-[6px]"
+              >
+                <Plus className="w-4 h-4" />
+                New Bill
+              </button>
+            ) : null}
+          </div>
         }
       />
 

@@ -18,6 +18,7 @@ import { PaymentsReceivedListPage } from './features/sales/PaymentsReceivedListP
 import { PaymentReceivedFormPage } from './features/sales/PaymentReceivedFormPage';
 
 import { BillsListPage } from './features/purchases/BillsListPage';
+import { ImportBillsPage } from './features/purchases/ImportBillsPage';
 import { BillEditorPage } from './features/purchases/BillEditorPage';
 import { PaymentsMadeListPage } from './features/purchases/PaymentsMadeListPage';
 import { PaymentMadeFormPage } from './features/purchases/PaymentMadeFormPage';
@@ -134,6 +135,7 @@ const router = createBrowserRouter([
       { path: 'purchases/bills', element: <BillsListPage /> },
       { path: 'purchases/bills/new', element: <BillEditorPage /> },
       { path: 'purchases/bills/:id', element: <BillEditorPage /> },
+      { path: 'purchases/bills/import', element: <ImportBillsPage /> },
       { path: 'purchases/payments', element: <PaymentsMadeListPage /> },
       { path: 'purchases/payments/new', element: <PaymentMadeFormPage /> },
 

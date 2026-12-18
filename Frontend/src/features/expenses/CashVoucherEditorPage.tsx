@@ -10,6 +10,8 @@ import type { AttachmentItem } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AccountPicker } from '../../components/AccountPicker';
 import { AttachmentDropzone } from '../../components/AttachmentDropzone';
+import { AttachmentPreviewDialog } from '../../components/AttachmentPreviewDialog';
+import { useAttachmentActions } from '../../components/useAttachmentActions';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DatePicker } from '../../components/DatePicker';
 import { ErrorBanner } from '../../components/ErrorBanner';
@@ -67,6 +69,7 @@ export function CashVoucherEditorPage() {
     queryFn: () => listEntityAttachments('cash_voucher', id!),
     enabled: !isNew && !!id && !isModuleMocked('cash-vouchers'),
   });
+  const attActions = useAttachmentActions('cash_voucher', isNew ? undefined : id);
 
   useEffect(() => {
     if (existing) {
@@ -457,6 +460,8 @@ export function CashVoucherEditorPage() {
               label="Supporting Receipt / Slip"
               value={receipt}
               readOnly={isLocked}
+              onPreviewItem={attActions.setPreview}
+              onRemoveItem={attActions.removeItem}
               onChange={(a) => {
                 setReceipt(a);
                 setDirty(true);
@@ -496,6 +501,13 @@ export function CashVoucherEditorPage() {
         loading={saving}
         onConfirm={() => handleTransition('void')}
         onCancel={() => setConfirmVoidOpen(false)}
+      />
+
+      <AttachmentPreviewDialog
+        attachment={attActions.preview}
+        onClose={() => attActions.setPreview(null)}
+        onRename={attActions.rename}
+        onDelete={attActions.remove}
       />
     </div>
   );

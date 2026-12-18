@@ -289,6 +289,51 @@ export async function deleteBill(id: string): Promise<void> {
   });
 }
 
+export interface BillImportRow {
+  contactId: string;
+  supplierBillNo?: string;
+  projectId?: string;
+  siteId?: string;
+  billDate: string;
+  dueDate?: string;
+  notes?: string;
+  expenseAccountId?: string;
+  description: string;
+  quantity: string;
+  unitPrice: string;
+  taxRate: string;
+}
+
+/** CSV import creates draft bills — the user reviews and posts them manually. */
+export async function importBillDraft(row: BillImportRow): Promise<{ id: string; number: string }> {
+  const res = await apiRequest<{ id: string; number: string }>({
+    method: 'POST',
+    url: '/api/v1/bills',
+    body: {
+      contactId: row.contactId,
+      supplierBillNo: row.supplierBillNo || null,
+      projectId: row.projectId || null,
+      siteId: row.siteId || null,
+      billDate: row.billDate,
+      dueDate: row.dueDate || row.billDate,
+      currency: 'TZS',
+      exchangeRate: '1',
+      notes: row.notes || null,
+      items: [
+        {
+          description: row.description,
+          quantity: row.quantity,
+          unit: null,
+          unitPrice: row.unitPrice,
+          taxRate: row.taxRate,
+          expenseAccountId: row.expenseAccountId || null,
+        },
+      ],
+    },
+  });
+  return res.data;
+}
+
 export async function listPaymentsMade(companyId: string): Promise<PaymentMade[]> {
   const res = await apiRequest<PaymentMade[]>({
     method: 'GET',

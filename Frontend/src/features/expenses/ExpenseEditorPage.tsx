@@ -9,6 +9,8 @@ import type { AttachmentItem } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AccountPicker } from '../../components/AccountPicker';
 import { AttachmentDropzone } from '../../components/AttachmentDropzone';
+import { AttachmentPreviewDialog } from '../../components/AttachmentPreviewDialog';
+import { useAttachmentActions } from '../../components/useAttachmentActions';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DatePicker } from '../../components/DatePicker';
 import { ErrorBanner } from '../../components/ErrorBanner';
@@ -53,6 +55,7 @@ export function ExpenseEditorPage() {
   const [paidFromAccountId, setPaidFromAccountId] = useState('');
   const [description, setDescription] = useState('');
   const [subtotal, setSubtotal] = useState('0.00');
+  const [vatTreatment, setVatTreatment] = useState<'standard' | 'exempt' | 'non_creditable'>('standard');
   const [includeVat, setIncludeVat] = useState(true);
   const [notes, setNotes] = useState('');
   const [receipt, setReceipt] = useState<AttachmentItem | null>(null);
@@ -68,6 +71,7 @@ export function ExpenseEditorPage() {
     queryFn: () => listEntityAttachments('expense', id!),
     enabled: !isNew && !!id && !isModuleMocked('expenses'),
   });
+  const attActions = useAttachmentActions('expense', isNew ? undefined : id);
 
   useEffect(() => {
     if (existing) {
@@ -82,6 +86,7 @@ export function ExpenseEditorPage() {
       setPaidFromAccountId(existing.paidFromAccountId ?? '');
       setDescription(existing.description);
       setSubtotal(existing.subtotal);
+      setVatTreatment(existing.vatTreatment ?? 'standard');
       setIncludeVat(Number(existing.vatAmount) > 0);
       setNotes(existing.notes);
       setReceipt(existing.receiptAttachment);
@@ -100,7 +105,7 @@ export function ExpenseEditorPage() {
     }
   }, [existing, receipt, dirty, serverAttachments]);
 
-  const vatAmount = includeVat ? mulMoney(subtotal, '0.18') : '0.00';
+  const vatAmount = vatTreatment !== 'exempt' && includeVat ? mulMoney(subtotal, '0.18') : '0.00';
   const total = sumMoney([subtotal, vatAmount]);
   const isLocked = existing !== undefined && existing.status !== 'draft';
 
@@ -126,6 +131,7 @@ export function ExpenseEditorPage() {
         description,
         subtotal,
         vatAmount,
+        vatTreatment,
         total,
         notes,
         receiptAttachment: receipt,
@@ -167,6 +173,7 @@ export function ExpenseEditorPage() {
           description,
           subtotal,
           vatAmount,
+          vatTreatment,
           total,
           notes,
           receiptAttachment: receipt,
@@ -412,7 +419,41 @@ export function ExpenseEditorPage() {
                 }}
               />
             </div>
-            <div className="flex items-center h-9">
+            <div>
+              <label htmlFor="exp-vat-treatment" className="block text-xs font-medium text-[#0F172A] mb-1">
+                VAT Treatment
+              </label>
+              <select
+                id="exp-vat-treatment"
+                disabled={isLocked}
+                value={vatTreatment}
+                onChange={(e) => {
+                  setVatTreatment(e.target.value as typeof vatTreatment);
+                  setDirty(true);
+                }}
+                className="w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+              >
+                <option value="standard">VAT Purchase (claim input VAT)</option>
+                <option value="exempt">Exempt Purchase (no VAT)</option>
+                <option value="non_creditable">Non-creditable VAT (not claimable)</option>
+              </select>
+              <p className="mt-1 text-[11px] text-[#64748B] leading-snug">
+                {vatTreatment === 'standard' &&
+                  'Normal-rated purchase — the 18% VAT is claimed back against output VAT.'}
+                {vatTreatment === 'exempt' &&
+                  'Exempt supply — the seller does not charge VAT, so nothing is claimable.'}
+                {vatTreatment === 'non_creditable' &&
+                  'VAT was charged but cannot be claimed (e.g. entertainment) — it is added to the expense cost.'}
+              </p>
+            </div>
+            <div className="text-right">
+              <div className="text-xs text-[#64748B]">Total Payable</div>
+              <div className="text-base font-semibold tabular-nums text-[#0F172A]">{formatTZS(total)}</div>
+            </div>
+          </div>
+
+          {vatTreatment !== 'exempt' && (
+            <div className="flex items-center gap-4">
               <label className="inline-flex items-center gap-2 text-sm text-[#0F172A] cursor-pointer">
                 <input
                   type="checkbox"
@@ -423,14 +464,18 @@ export function ExpenseEditorPage() {
                     setDirty(true);
                   }}
                 />
-                <span>Includes 18% VAT</span>
+                <span>
+                  {vatTreatment === 'non_creditable' ? 'Includes 18% VAT (not claimable)' : 'Includes 18% VAT'}
+                </span>
               </label>
+              {Number(vatAmount) > 0 && (
+                <span className="text-xs text-[#64748B] tabular-nums">
+                  VAT: {formatTZS(vatAmount)}
+                  {vatTreatment === 'non_creditable' ? ' — added to expense cost' : ' — claimable input VAT'}
+                </span>
+              )}
             </div>
-            <div className="text-right">
-              <div className="text-xs text-[#64748B]">Total Payable</div>
-              <div className="text-base font-semibold tabular-nums text-[#0F172A]">{formatTZS(total)}</div>
-            </div>
-          </div>
+          )}
 
           <div>
             <label htmlFor="exp-notes" className="block text-xs font-medium text-[#0F172A] mb-1">
@@ -456,6 +501,8 @@ export function ExpenseEditorPage() {
               label="EFD Receipt Attachment"
               value={receipt}
               readOnly={isLocked}
+              onPreviewItem={attActions.setPreview}
+              onRemoveItem={attActions.removeItem}
               onChange={(a) => {
                 setReceipt(a);
                 setDirty(true);
@@ -498,6 +545,13 @@ export function ExpenseEditorPage() {
         loading={saving}
         onConfirm={(reason) => handleTransition('void', reason)}
         onCancel={() => setVoidOpen(false)}
+      />
+
+      <AttachmentPreviewDialog
+        attachment={attActions.preview}
+        onClose={() => attActions.setPreview(null)}
+        onRename={attActions.rename}
+        onDelete={attActions.remove}
       />
     </div>
   );

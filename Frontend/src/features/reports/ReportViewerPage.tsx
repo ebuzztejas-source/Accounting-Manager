@@ -7,7 +7,7 @@ import {
   isExportableReport,
   runExportAndDownload,
 } from '../../api/exports';
-import { listProjects } from '../../api/projects';
+import { listProjectSites, listProjects } from '../../api/projects';
 import { generateReport, type ReportKey, type ReportRow } from '../../api/reports';
 import { useAuth } from '../../auth/AuthContext';
 import { ErrorBanner } from '../../components/ErrorBanner';
@@ -94,6 +94,12 @@ export function ReportViewerPage() {
     () => projects.find((p) => p.id === projectId),
     [projects, projectId]
   );
+
+  const { data: projectSites = [] } = useQuery({
+    queryKey: ['project-sites', companyId, projectId],
+    queryFn: () => listProjectSites(projectId),
+    enabled: !!companyId && !!projectId,
+  });
 
   const reportQuery = useQuery({
     queryKey: ['report', companyId, reportKey, from, to, projectId, siteId],
@@ -335,13 +341,13 @@ export function ReportViewerPage() {
             </label>
             <select
               id="report-site"
-              disabled={!selectedProject || selectedProject.sites.length === 0}
+              disabled={!selectedProject || projectSites.length === 0}
               value={siteId}
               onChange={(e) => setParam('siteId', e.target.value)}
               className="h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px] text-[#0F172A] focus:border-[#1E5AA8] focus:outline-none disabled:bg-slate-50 disabled:text-[#64748B]"
             >
               <option value="">All Sites</option>
-              {(selectedProject?.sites ?? []).map((s) => (
+              {projectSites.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>

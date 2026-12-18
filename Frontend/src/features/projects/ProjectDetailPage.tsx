@@ -19,6 +19,7 @@ import { Tabs } from '../../components/Tabs';
 import { useToast } from '../../components/Toast';
 import { formatDate } from '../../lib/dates';
 import { formatTZS, subMoney, sumMoney } from '../../lib/money';
+import { ProjectFilesPanel } from './ProjectFilesPanel';
 
 export function ProjectDetailPage() {
   const { id } = useParams();
@@ -235,6 +236,8 @@ export function ProjectDetailPage() {
       )}
 
       {tab === 'documents' && (
+        <div className="space-y-4">
+        <ProjectFilesPanel projectId={project.id} projectName={project.name} />
         <div className="card-surface overflow-hidden">
           <table className="w-full border-collapse text-sm">
             <thead className="bg-slate-50 border-b border-[#E2E8F0]">
@@ -267,6 +270,7 @@ export function ProjectDetailPage() {
               ))}
             </tbody>
           </table>
+        </div>
         </div>
       )}
 

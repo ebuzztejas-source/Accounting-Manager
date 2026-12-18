@@ -27,7 +27,11 @@ const ENTITY_TABLES: Record<string, { table: string; draftable: boolean }> = {
   employee: { table: 'employees', draftable: false },
   bank_statement: { table: 'bank_statements', draftable: false },
   company: { table: 'companies', draftable: false },
+  project: { table: 'projects', draftable: false },
 };
+
+/** Vault-style entities whose attachments have no draft lifecycle — always deletable. */
+const VAULT_ENTITY_TYPES = new Set(['company', 'project']);
 
 export const ATTACHMENT_ENTITY_TYPES = new Set(Object.keys(ENTITY_TABLES));
 
@@ -92,12 +96,14 @@ export interface AttachmentView {
   sizeBytes: string;
   checksum: string | null;
   category: string | null;
+  title: string | null;
+  folderId: string | null;
   createdAt: unknown;
 }
 
 const attachmentColumns = `id, entity_type AS "entityType", entity_id AS "entityId",
   file_name AS "fileName", mime_type AS "mimeType", size_bytes::text AS "sizeBytes",
-  checksum, category, created_at AS "createdAt"`;
+  checksum, category, title, folder_id AS "folderId", created_at AS "createdAt"`;
 
 export async function presignAttachment(
   companyId: string,
@@ -240,12 +246,68 @@ async function confirmUpload(
 }
 
 /**
+ * Folders only organise vault documents (company + project scopes). The
+ * folder's project scope must match the attachment's entity: a project
+ * document can only live in folders owned by that project, a company
+ * document only in company folders.
+ */
+async function assertFolderScope(
+  companyId: string,
+  folderId: string,
+  entityType: string,
+  entityId: string,
+): Promise<void> {
+  if (!VAULT_ENTITY_TYPES.has(entityType)) {
+    throw new AppError('VALIDATION_ERROR', 'folderId is only supported for company and project documents.', {
+      layer: 'route/validation',
+    });
+  }
+  const expectedProject = entityType === 'project' ? entityId : null;
+  const result = await query<{ projectId: string | null }>(
+    `SELECT project_id AS "projectId" FROM document_folders
+      WHERE id = $1 AND company_id = $2`,
+    [folderId, companyId],
+  );
+  const folder = result.rows[0];
+  if (!folder) {
+    throw new AppError('NOT_FOUND', 'The folder was not found.', { layer: 'repository/SQL' });
+  }
+  if ((folder.projectId ?? null) !== expectedProject) {
+    throw new AppError('VALIDATION_ERROR', 'The folder does not belong to this scope.', {
+      layer: 'route/validation',
+    });
+  }
+}
+
+function optionalTitle(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') {
+    throw new AppError('VALIDATION_ERROR', 'title must be a string.', { layer: 'route/validation' });
+  }
+  const trimmed = value.trim();
+  if (trimmed.length > 200) {
+    throw new AppError('VALIDATION_ERROR', 'title is too long (max 200 characters).', {
+      layer: 'route/validation',
+    });
+  }
+  return trimmed || null;
+}
+
+/**
  * Server-side upload: the API receives the file bytes directly (no browser →
  * object-storage CORS dependency) and writes the object itself.
  */
 export async function uploadAttachmentDirect(
   companyId: string,
-  input: { entityType: string; entityId: string; fileName: string; mimeType: string; category?: string },
+  input: {
+    entityType: string;
+    entityId: string;
+    fileName: string;
+    mimeType: string;
+    category?: string;
+    title?: string;
+    folderId?: string;
+  },
   file: Buffer,
   metadata: RequestMetadata & { actorUserId: string },
 ): Promise<AttachmentView> {
@@ -255,6 +317,11 @@ export async function uploadAttachmentDirect(
   const category =
     typeof input.category === 'string' && input.category.trim()
       ? input.category.trim().slice(0, 60)
+      : null;
+  const title = optionalTitle(input.title);
+  const folderId =
+    typeof input.folderId === 'string' && input.folderId.trim()
+      ? uuid(input.folderId.trim(), 'folderId')
       : null;
   if (!fileName || fileName.length > 500) {
     throw new AppError('VALIDATION_ERROR', 'fileName is required.', { layer: 'route/validation' });
@@ -270,6 +337,9 @@ export async function uploadAttachmentDirect(
     });
   }
   await assertEntityInCompany(undefined, companyId, input.entityType, entityId);
+  if (folderId) {
+    await assertFolderScope(companyId, folderId, input.entityType, entityId);
+  }
   const { key } = storageKeyFor(companyId, mimeType);
   await getStorage().put(key, file, mimeType);
   try {
@@ -279,10 +349,10 @@ export async function uploadAttachmentDirect(
         const inserted = await query<AttachmentView>(
           `INSERT INTO attachments
              (company_id, entity_type, entity_id, storage_key, file_name,
-              mime_type, size_bytes, checksum, category, uploaded_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8,$9)
+              mime_type, size_bytes, checksum, category, title, folder_id, uploaded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8,$9,$10,$11)
            RETURNING ${attachmentColumns}`,
-          [companyId, input.entityType, entityId, key, fileName, mimeType, file.length, category, metadata.actorUserId],
+          [companyId, input.entityType, entityId, key, fileName, mimeType, file.length, category, title, folderId, metadata.actorUserId],
           client,
         );
         const attachment = inserted.rows[0];
@@ -304,21 +374,40 @@ export async function listAttachments(
   companyId: string,
   entityType: unknown,
   entityId: unknown,
+  folderId?: unknown,
 ): Promise<AttachmentView[]> {
   const conditions = ['company_id = $1'];
   const values: unknown[] = [companyId];
   if (entityType !== undefined && entityType !== '') {
-    if (typeof entityType !== 'string' || !ATTACHMENT_ENTITY_TYPES.has(entityType)) {
+    if (typeof entityType !== 'string') {
       throw new AppError('VALIDATION_ERROR', 'entityType is not supported.', {
         layer: 'route/validation',
       });
     }
-    values.push(entityType);
-    conditions.push(`entity_type = $${values.length}`);
+    const types = entityType.split(',').map((t) => t.trim()).filter(Boolean);
+    if (types.length === 0 || types.some((t) => !ATTACHMENT_ENTITY_TYPES.has(t))) {
+      throw new AppError('VALIDATION_ERROR', 'entityType is not supported.', {
+        layer: 'route/validation',
+      });
+    }
+    values.push(types);
+    conditions.push(`entity_type = ANY($${values.length}::text[])`);
   }
   if (entityId !== undefined && entityId !== '') {
     values.push(uuid(entityId, 'entityId'));
     conditions.push(`entity_id = $${values.length}::uuid`);
+  }
+  if (folderId !== undefined && folderId !== '') {
+    if (folderId === 'none') {
+      conditions.push(`folder_id IS NULL`);
+    } else if (typeof folderId === 'string') {
+      values.push(uuid(folderId, 'folderId'));
+      conditions.push(`folder_id = $${values.length}::uuid`);
+    } else {
+      throw new AppError('VALIDATION_ERROR', 'folderId must be a uuid or "none".', {
+        layer: 'route/validation',
+      });
+    }
   }
   const result = await query<AttachmentView>(
     `SELECT ${attachmentColumns} FROM attachments
@@ -378,8 +467,8 @@ export async function deleteAttachment(
     );
     parentIsDraft = parent.rows[0]?.status === 'draft';
   }
-  // Company vault documents have no draft/posted lifecycle — always deletable.
-  if (attachment.entityType !== 'company' && !parentIsDraft) {
+  // Vault documents (company/project) have no draft/posted lifecycle — always deletable.
+  if (!VAULT_ENTITY_TYPES.has(attachment.entityType) && !parentIsDraft) {
     throw new AppError('CONFLICT', 'Attachments can only be deleted while the document is draft.', {
       layer: 'service',
     });
@@ -391,6 +480,279 @@ export async function deleteAttachment(
       await query(`DELETE FROM attachments WHERE id = $1`, [id], client);
     },
   );
+}
+
+// ---------- vault document updates ----------
+
+export async function updateAttachment(
+  companyId: string,
+  id: string,
+  changes: Record<string, unknown>,
+): Promise<AttachmentView> {
+  uuid(id, 'id');
+  const allowed = new Set(['title', 'category', 'folderId', 'fileName']);
+  const unknownKeys = Object.keys(changes).filter((key) => !allowed.has(key));
+  if (unknownKeys.length > 0) {
+    throw new AppError('VALIDATION_ERROR', `Unsupported fields: ${unknownKeys.join(', ')}.`, {
+      layer: 'route/validation',
+    });
+  }
+  const existing = await query<{ entityType: string; entityId: string }>(
+    `SELECT entity_type AS "entityType", entity_id AS "entityId"
+       FROM attachments WHERE id = $1 AND company_id = $2`,
+    [id, companyId],
+  );
+  const attachment = existing.rows[0];
+  if (!attachment) {
+    throw new AppError('NOT_FOUND', 'The attachment was not found.', { layer: 'repository/SQL' });
+  }
+
+  const assignments: string[] = [];
+  const params: unknown[] = [id, companyId];
+  if (changes.title !== undefined) {
+    params.push(optionalTitle(changes.title));
+    assignments.push(`title = $${params.length}`);
+  }
+  if (changes.category !== undefined) {
+    const category =
+      typeof changes.category === 'string' && changes.category.trim()
+        ? changes.category.trim().slice(0, 60)
+        : null;
+    params.push(category);
+    assignments.push(`category = $${params.length}`);
+  }
+  if (changes.fileName !== undefined) {
+    if (typeof changes.fileName !== 'string' || !changes.fileName.trim() || changes.fileName.trim().length > 500) {
+      throw new AppError('VALIDATION_ERROR', 'fileName must be a non-empty string up to 500 chars.', {
+        layer: 'route/validation',
+      });
+    }
+    params.push(changes.fileName.trim());
+    assignments.push(`file_name = $${params.length}`);
+  }
+  if (changes.folderId !== undefined) {
+    if (changes.folderId === null || changes.folderId === 'none' || changes.folderId === '') {
+      params.push(null);
+      assignments.push(`folder_id = $${params.length}`);
+    } else {
+      const folderId = uuid(changes.folderId, 'folderId');
+      await assertFolderScope(companyId, folderId, attachment.entityType, attachment.entityId);
+      params.push(folderId);
+      assignments.push(`folder_id = $${params.length}`);
+    }
+  }
+  if (assignments.length === 0) {
+    throw new AppError('VALIDATION_ERROR', 'No supported attachment fields were provided.', {
+      layer: 'route/validation',
+    });
+  }
+  const result = await query<AttachmentView>(
+    `UPDATE attachments SET ${assignments.join(', ')}
+      WHERE id = $1 AND company_id = $2 RETURNING ${attachmentColumns}`,
+    params,
+  );
+  const updated = result.rows[0];
+  if (!updated) {
+    throw new AppError('NOT_FOUND', 'The attachment was not found.', { layer: 'repository/SQL' });
+  }
+  return updated;
+}
+
+// ---------- document folders ----------
+
+export interface DocumentFolderView {
+  id: string;
+  companyId: string;
+  parentId: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  name: string;
+  docCount: number;
+  createdAt: unknown;
+  updatedAt: unknown;
+}
+
+const folderColumns = `f.id, f.company_id AS "companyId", f.parent_id AS "parentId",
+  f.project_id AS "projectId", p.name AS "projectName", f.name,
+  (SELECT count(*)::int FROM attachments a WHERE a.folder_id = f.id) AS "docCount",
+  f.created_at AS "createdAt", f.updated_at AS "updatedAt"`;
+
+export async function listDocumentFolders(companyId: string): Promise<DocumentFolderView[]> {
+  const result = await query<DocumentFolderView>(
+    `SELECT ${folderColumns}
+       FROM document_folders f
+       LEFT JOIN projects p ON p.id = f.project_id
+      WHERE f.company_id = $1
+      ORDER BY f.name, f.id`,
+    [companyId],
+  );
+  return result.rows;
+}
+
+function folderName(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new AppError('VALIDATION_ERROR', 'name is required.', { layer: 'route/validation' });
+  }
+  const name = value.trim();
+  if (name.length > 120) {
+    throw new AppError('VALIDATION_ERROR', 'name is too long (max 120 characters).', {
+      layer: 'route/validation',
+    });
+  }
+  return name;
+}
+
+async function getFolderScope(
+  companyId: string,
+  folderId: string,
+): Promise<{ id: string; parentId: string | null; projectId: string | null }> {
+  const result = await query<{ id: string; parentId: string | null; projectId: string | null }>(
+    `SELECT id, parent_id AS "parentId", project_id AS "projectId"
+       FROM document_folders WHERE id = $1 AND company_id = $2`,
+    [folderId, companyId],
+  );
+  const folder = result.rows[0];
+  if (!folder) {
+    throw new AppError('NOT_FOUND', 'The folder was not found.', { layer: 'repository/SQL' });
+  }
+  return folder;
+}
+
+export async function createDocumentFolder(
+  companyId: string,
+  input: Record<string, unknown>,
+): Promise<DocumentFolderView> {
+  const name = folderName(input.name);
+  const parentId =
+    input.parentId === undefined || input.parentId === null || input.parentId === ''
+      ? null
+      : uuid(input.parentId, 'parentId');
+  let projectId: string | null = null;
+  if (parentId) {
+    const parent = await getFolderScope(companyId, parentId);
+    projectId = parent.projectId;
+  } else if (input.projectId !== undefined && input.projectId !== null && input.projectId !== '') {
+    projectId = uuid(input.projectId, 'projectId');
+    const project = await query<{ id: string }>(
+      `SELECT id FROM projects WHERE id = $1 AND company_id = $2`,
+      [projectId, companyId],
+    );
+    if (!project.rows[0]) {
+      throw new AppError('NOT_FOUND', 'The project was not found.', { layer: 'repository/SQL' });
+    }
+  }
+  const inserted = await query<{ id: string }>(
+    `INSERT INTO document_folders (company_id, parent_id, project_id, name)
+     VALUES ($1, $2, $3, $4) RETURNING id`,
+    [companyId, parentId, projectId, name],
+  );
+  const created = inserted.rows[0];
+  if (!created) {
+    throw new AppError('INTERNAL', 'The folder could not be created.', { layer: 'repository/SQL' });
+  }
+  const full = await query<DocumentFolderView>(
+    `SELECT ${folderColumns}
+       FROM document_folders f
+       LEFT JOIN projects p ON p.id = f.project_id
+      WHERE f.id = $1`,
+    [created.id],
+  );
+  const folder = full.rows[0];
+  if (!folder) {
+    throw new AppError('INTERNAL', 'The folder could not be created.', { layer: 'repository/SQL' });
+  }
+  return folder;
+}
+
+export async function patchDocumentFolder(
+  companyId: string,
+  id: string,
+  changes: Record<string, unknown>,
+): Promise<DocumentFolderView> {
+  uuid(id, 'id');
+  const allowed = new Set(['name', 'parentId']);
+  const unknownKeys = Object.keys(changes).filter((key) => !allowed.has(key));
+  if (unknownKeys.length > 0) {
+    throw new AppError('VALIDATION_ERROR', `Unsupported fields: ${unknownKeys.join(', ')}.`, {
+      layer: 'route/validation',
+    });
+  }
+  const folder = await getFolderScope(companyId, id);
+
+  const assignments: string[] = [];
+  const params: unknown[] = [id, companyId];
+  if (changes.name !== undefined) {
+    params.push(folderName(changes.name));
+    assignments.push(`name = $${params.length}`);
+  }
+  if (changes.parentId !== undefined) {
+    let newParentId: string | null = null;
+    if (changes.parentId !== null && changes.parentId !== '') {
+      newParentId = uuid(changes.parentId, 'parentId');
+      if (newParentId === id) {
+        throw new AppError('VALIDATION_ERROR', 'A folder cannot be its own parent.', {
+          layer: 'route/validation',
+        });
+      }
+      const parent = await getFolderScope(companyId, newParentId);
+      if ((parent.projectId ?? null) !== (folder.projectId ?? null)) {
+        throw new AppError('VALIDATION_ERROR', 'Folders can only move within the same scope.', {
+          layer: 'route/validation',
+        });
+      }
+      // Walk ancestors of the new parent — moving under a descendant would cycle.
+      let cursor: string | null = parent.parentId;
+      let hops = 0;
+      while (cursor && hops < 100) {
+        if (cursor === id) {
+          throw new AppError('VALIDATION_ERROR', 'A folder cannot be moved into its own subfolder.', {
+            layer: 'route/validation',
+          });
+        }
+        const ancestor = await query<{ parentId: string | null }>(
+          `SELECT parent_id AS "parentId" FROM document_folders WHERE id = $1 AND company_id = $2`,
+          [cursor, companyId],
+        );
+        cursor = ancestor.rows[0]?.parentId ?? null;
+        hops += 1;
+      }
+    }
+    params.push(newParentId);
+    assignments.push(`parent_id = $${params.length}`);
+  }
+  if (assignments.length === 0) {
+    throw new AppError('VALIDATION_ERROR', 'No supported folder fields were provided.', {
+      layer: 'route/validation',
+    });
+  }
+  await query(
+    `UPDATE document_folders SET ${assignments.join(', ')}, updated_at = now()
+      WHERE id = $1 AND company_id = $2`,
+    params,
+  );
+  const full = await query<DocumentFolderView>(
+    `SELECT ${folderColumns}
+       FROM document_folders f
+       LEFT JOIN projects p ON p.id = f.project_id
+      WHERE f.id = $1`,
+    [id],
+  );
+  const updated = full.rows[0];
+  if (!updated) {
+    throw new AppError('NOT_FOUND', 'The folder was not found.', { layer: 'repository/SQL' });
+  }
+  return updated;
+}
+
+export async function deleteDocumentFolder(companyId: string, id: string): Promise<void> {
+  uuid(id, 'id');
+  const result = await query<{ id: string }>(
+    `DELETE FROM document_folders WHERE id = $1 AND company_id = $2 RETURNING id`,
+    [id, companyId],
+  );
+  if (!result.rows[0]) {
+    throw new AppError('NOT_FOUND', 'The folder was not found.', { layer: 'repository/SQL' });
+  }
 }
 
 // ---------- receipts search ----------

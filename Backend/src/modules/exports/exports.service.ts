@@ -211,6 +211,7 @@ async function buildListTable(
                 COALESCE(pc.name, e.payee_name) AS payee,
                 ea.name AS "expenseAccount", pa.name AS "paidFromAccount",
                 e.amount::text, e.tax_amount::text AS "taxAmount", e.total::text,
+                e.vat_treatment AS "vatTreatment",
                 e.method, e.reference, e.status, pr.name AS project, s.name AS site
            FROM expenses e
            LEFT JOIN contacts pc ON pc.id = e.payee_contact_id
@@ -235,6 +236,7 @@ async function buildListTable(
           textCol('number', 'Expense'), dateCol('expenseDate', 'Date'), textCol('payee', 'Payee'),
           textCol('expenseAccount', 'Account'), textCol('paidFromAccount', 'Paid from'),
           moneyCol('amount', 'Net'), moneyCol('taxAmount', 'VAT'), moneyCol('total', 'Total'),
+          textCol('vatTreatment', 'VAT Treatment'),
           textCol('method', 'Method'), textCol('reference', 'Reference'), textCol('status', 'Status'),
           textCol('project', 'Project'), textCol('site', 'Site'),
         ],

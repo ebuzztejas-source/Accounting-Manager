@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { listProjects } from '../api/projects';
+import { listProjectSites, listProjects } from '../api/projects';
 import { useAuth } from '../auth/AuthContext';
 
 interface ProjectSitePickerProps {
@@ -27,9 +27,11 @@ export function ProjectSitePicker({
     queryFn: () => listProjects(companyId || 'comp-mlima'),
     enabled: !!companyId,
   });
-
-  const selectedProject = projects.find((p) => p.id === projectId);
-  const sites = selectedProject?.sites ?? [];
+  const { data: sites = [] } = useQuery({
+    queryKey: ['project-sites-picker', companyId, projectId],
+    queryFn: () => listProjectSites(projectId),
+    enabled: !!companyId && !!projectId,
+  });
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

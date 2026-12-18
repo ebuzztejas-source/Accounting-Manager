@@ -10,8 +10,9 @@ interface BackendExpenseView {
   payeeContactId: string | null; payeeContactName?: string | null; payeeName: string | null;
   expenseAccountId: string; expenseAccountCode?: string | null; expenseAccountName?: string | null;
   paidFromAccountId: string; paidFromAccountCode?: string | null; paidFromAccountName?: string | null;
-  projectId: string | null; siteId: string | null;
-  amount: string; taxAmount: string; total: string;
+  projectId: string | null; projectName?: string | null;
+  siteId: string | null; siteName?: string | null;
+  amount: string; taxAmount: string; vatTreatment?: string; total: string;
   method: string; reference: string | null; description: string | null;
   status: string; voidReason: string | null; createdAt?: string;
 }
@@ -38,15 +39,16 @@ function expenseViewToExpense(v: BackendExpenseView): Expense {
     supplierId: v.payeeContactId ?? undefined,
     supplierName: v.payeeContactName ?? v.payeeName ?? '',
     projectId: v.projectId ?? '',
-    projectName: '',
+    projectName: v.projectName ?? '',
     siteId: v.siteId ?? undefined,
-    siteName: undefined,
+    siteName: v.siteName ?? undefined,
     accountId: v.expenseAccountId,
     accountName: v.expenseAccountName ?? '',
     paidFromAccountId: v.paidFromAccountId,
     description: v.description ?? '',
     subtotal: v.amount,
     vatAmount: v.taxAmount,
+    vatTreatment: (v.vatTreatment as Expense['vatTreatment']) ?? 'standard',
     total: v.total,
     status: EXP_STATUS_MAP[v.status] ?? 'draft',
     receiptAttachment: null,
@@ -89,6 +91,7 @@ function expenseBody(p: Partial<Expense>): Record<string, unknown> {
     siteId: p.siteId || null,
     amount: p.subtotal || null,
     taxAmount: p.vatAmount || null,
+    vatTreatment: p.vatTreatment,
     method: 'cash',
     reference: null,
     description: p.description || null,
@@ -111,22 +114,28 @@ export interface ListExpensesParams {
   status?: string;
   search?: string;
   projectId?: string;
+  vatTreatment?: string;
   cursor?: string | null;
   limit?: number;
 }
 
 export async function listExpenses(params: ListExpensesParams): Promise<{ items: Expense[]; meta: PaginationMeta }> {
   const statusParam = params.status && params.status !== 'all' ? `status=${params.status}&` : '';
+  const vatParam = params.vatTreatment && params.vatTreatment !== 'all' ? `&vatTreatment=${params.vatTreatment}` : '';
   const res = await apiRequest<Expense[]>({
     method: 'GET',
     url: `/api/v1/expenses?${statusParam}` +
       `&q=${encodeURIComponent(params.search ?? '')}` +
+      vatParam +
       `&limit=${params.limit ?? 50}` +
       (params.cursor ? `&cursor=${encodeURIComponent(params.cursor)}` : ''),
     mapResponse: (data) => (data as BackendExpenseView[]).map(expenseViewToExpense),
     mockHandler: async () => {
       await mockDelay();
       let list = mockDb.expenses.filter((e) => e.companyId === params.companyId);
+      if (params.vatTreatment && params.vatTreatment !== 'all') {
+        list = list.filter((e) => (e.vatTreatment ?? 'standard') === params.vatTreatment);
+      }
       if (params.status && params.status !== 'all') list = list.filter((e) => e.status === params.status);
       if (params.projectId) list = list.filter((e) => e.projectId === params.projectId);
       if (params.search?.trim()) {

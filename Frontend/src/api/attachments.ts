@@ -11,7 +11,8 @@ export type AttachmentEntityType =
   | 'journal_entry'
   | 'employee'
   | 'bank_statement'
-  | 'company';
+  | 'company'
+  | 'project';
 
 export const RECEIPT_MIME_TYPES = new Set([
   'application/pdf',
@@ -31,6 +32,8 @@ interface AttachmentView {
   sizeBytes: string;
   checksum: string | null;
   category: string | null;
+  title: string | null;
+  folderId: string | null;
   createdAt: string;
 }
 
@@ -160,38 +163,70 @@ export async function deleteAttachment(id: string): Promise<void> {
   await apiRequest<unknown>({ method: 'DELETE', url: `/api/v1/attachments/${id}` });
 }
 
-// ---------- company documents vault ----------
+// ---------- document vault (company + project folders) ----------
 
-export interface CompanyDocument {
+export interface VaultDocument {
   id: string;
+  entityType: 'company' | 'project';
+  entityId: string;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
   category: string | null;
+  title: string | null;
+  folderId: string | null;
   uploadedAt: string;
 }
 
+/** Backwards-compatible alias used by the certificates onboarding page. */
+export type CompanyDocument = VaultDocument;
+
+function viewToVaultDocument(v: AttachmentView): VaultDocument {
+  return {
+    id: v.id,
+    entityType: v.entityType === 'project' ? 'project' : 'company',
+    entityId: v.entityId,
+    fileName: v.fileName,
+    mimeType: v.mimeType,
+    sizeBytes: Number(v.sizeBytes),
+    category: v.category ?? null,
+    title: v.title ?? null,
+    folderId: v.folderId ?? null,
+    uploadedAt: typeof v.createdAt === 'string' ? v.createdAt : '',
+  };
+}
+
+/** All vault documents (company + project scopes) for the documents explorer. */
+export async function listVaultDocuments(): Promise<VaultDocument[]> {
+  const res = await apiRequest<AttachmentView[]>({
+    method: 'GET',
+    url: '/api/v1/attachments?entityType=company,project',
+  });
+  return res.data.map(viewToVaultDocument);
+}
+
+/** Company-scope vault documents only (certificates onboarding). */
 export async function listCompanyDocuments(companyId: string): Promise<CompanyDocument[]> {
   const res = await apiRequest<AttachmentView[]>({
     method: 'GET',
     url: `/api/v1/attachments?entityType=company&entityId=${companyId}`,
   });
-  return res.data.map((v) => ({
-    id: v.id,
-    fileName: v.fileName,
-    mimeType: v.mimeType,
-    sizeBytes: Number(v.sizeBytes),
-    category: v.category ?? null,
-    uploadedAt: typeof v.createdAt === 'string' ? v.createdAt : '',
-  }));
+  return res.data.map(viewToVaultDocument);
 }
 
-export async function uploadCompanyDocument(
-  companyId: string,
+export interface VaultUploadOptions {
+  entityType: 'company' | 'project';
+  entityId: string;
+  category?: string | null;
+  title?: string;
+  folderId?: string | null;
+}
+
+export async function uploadVaultDocument(
   file: File,
-  category: string,
+  options: VaultUploadOptions,
   onProgress?: (pct: number) => void
-): Promise<CompanyDocument> {
+): Promise<VaultDocument> {
   const prepared = await compressReceiptImage(file);
   if (!RECEIPT_MIME_TYPES.has(prepared.type)) {
     throw new ApiClientError(422, {
@@ -211,9 +246,11 @@ export async function uploadCompanyDocument(
   }
   onProgress?.(10);
   const form = new FormData();
-  form.set('entityType', 'company');
-  form.set('entityId', companyId);
-  form.set('category', category);
+  form.set('entityType', options.entityType);
+  form.set('entityId', options.entityId);
+  if (options.category) form.set('category', options.category);
+  if (options.title) form.set('title', options.title);
+  if (options.folderId) form.set('folderId', options.folderId);
   form.set('file', prepared, prepared.name);
   const res = await apiRequest<AttachmentView>({
     method: 'POST',
@@ -221,15 +258,90 @@ export async function uploadCompanyDocument(
     body: form,
   });
   onProgress?.(100);
-  const v = res.data;
-  return {
-    id: v.id,
-    fileName: v.fileName,
-    mimeType: v.mimeType,
-    sizeBytes: Number(v.sizeBytes),
-    category: v.category ?? category,
-    uploadedAt: typeof v.createdAt === 'string' ? v.createdAt : '',
-  };
+  return viewToVaultDocument(res.data);
+}
+
+export async function uploadCompanyDocument(
+  companyId: string,
+  file: File,
+  category: string,
+  onProgress?: (pct: number) => void
+): Promise<CompanyDocument> {
+  return uploadVaultDocument(
+    file,
+    { entityType: 'company', entityId: companyId, category },
+    onProgress,
+  );
+}
+
+export async function updateVaultDocument(
+  id: string,
+  changes: { title?: string | null; category?: string | null; folderId?: string | null }
+): Promise<VaultDocument> {
+  const res = await apiRequest<AttachmentView, typeof changes>({
+    method: 'PATCH',
+    url: `/api/v1/attachments/${id}`,
+    body: changes,
+  });
+  return viewToVaultDocument(res.data);
+}
+
+// ---------- document folders ----------
+
+export interface DocumentFolder {
+  id: string;
+  parentId: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  name: string;
+  docCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function listDocumentFolders(): Promise<DocumentFolder[]> {
+  const res = await apiRequest<DocumentFolder[]>({
+    method: 'GET',
+    url: '/api/v1/document-folders',
+  });
+  return res.data;
+}
+
+export async function createDocumentFolder(input: {
+  name: string;
+  parentId?: string | null;
+  projectId?: string | null;
+}): Promise<DocumentFolder> {
+  const res = await apiRequest<DocumentFolder>({
+    method: 'POST',
+    url: '/api/v1/document-folders',
+    body: input,
+  });
+  return res.data;
+}
+
+export async function updateAttachmentFileName(id: string, fileName: string): Promise<void> {
+  await apiRequest<unknown, { fileName: string }>({
+    method: 'PATCH',
+    url: `/api/v1/attachments/${id}`,
+    body: { fileName },
+  });
+}
+
+export async function updateDocumentFolder(
+  id: string,
+  changes: { name?: string; parentId?: string | null }
+): Promise<DocumentFolder> {
+  const res = await apiRequest<DocumentFolder>({
+    method: 'PATCH',
+    url: `/api/v1/document-folders/${id}`,
+    body: changes,
+  });
+  return res.data;
+}
+
+export async function deleteDocumentFolder(id: string): Promise<void> {
+  await apiRequest<unknown>({ method: 'DELETE', url: `/api/v1/document-folders/${id}` });
 }
 
 // ---------- receipts library ----------

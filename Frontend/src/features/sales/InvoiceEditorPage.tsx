@@ -9,6 +9,8 @@ import { isModuleMocked } from '../../api/client';
 import type { AttachmentItem, Invoice, LineItem } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AttachmentDropzone } from '../../components/AttachmentDropzone';
+import { AttachmentPreviewDialog } from '../../components/AttachmentPreviewDialog';
+import { useAttachmentActions } from '../../components/useAttachmentActions';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ContactPicker } from '../../components/ContactPicker';
 import { DatePicker } from '../../components/DatePicker';
@@ -68,6 +70,7 @@ export function InvoiceEditorPage() {
     queryFn: () => listEntityAttachments('invoice', id!),
     enabled: !isNew && !!id && !isModuleMocked('invoices'),
   });
+  const attActions = useAttachmentActions('invoice', isNew ? undefined : id);
 
   useEffect(() => {
     if (existing) {
@@ -420,6 +423,8 @@ export function InvoiceEditorPage() {
                   label="Signed Certificate / Supporting Docs"
                   value={attachment}
                   readOnly={isLocked}
+                  onPreviewItem={attActions.setPreview}
+                  onRemoveItem={attActions.removeItem}
                   onChange={(a) => {
                     setAttachment(a);
                     setDirty(true);
@@ -472,6 +477,13 @@ export function InvoiceEditorPage() {
         loading={saving}
         onConfirm={handleDelete}
         onCancel={() => setConfirmDeleteOpen(false)}
+      />
+
+      <AttachmentPreviewDialog
+        attachment={attActions.preview}
+        onClose={() => attActions.setPreview(null)}
+        onRename={attActions.rename}
+        onDelete={attActions.remove}
       />
     </div>
   );

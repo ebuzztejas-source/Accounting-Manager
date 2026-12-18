@@ -6,8 +6,13 @@ import { RECEIPT_MAX_BYTES } from './attachments.service.js';
 import {
   attachmentUrlController,
   confirmAttachmentController,
+  createDocumentFolderController,
   deleteAttachmentController,
+  deleteDocumentFolderController,
   listAttachmentsController,
+  listDocumentFoldersController,
+  patchAttachmentController,
+  patchDocumentFolderController,
   presignAttachmentController,
   searchReceiptsController,
   uploadAttachmentController,
@@ -43,6 +48,41 @@ export function createAttachmentsRouter(executor?: Queryable): express.Router {
     requireCompany(executor),
     requirePermission('view_data'),
     listAttachmentsController,
+  );
+  router.patch(
+    '/attachments/:id',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('edit_document'),
+    patchAttachmentController,
+  );
+  router.get(
+    '/document-folders',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('view_data'),
+    listDocumentFoldersController,
+  );
+  router.post(
+    '/document-folders',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('create_document'),
+    createDocumentFolderController,
+  );
+  router.patch(
+    '/document-folders/:id',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('edit_document'),
+    patchDocumentFolderController,
+  );
+  router.delete(
+    '/document-folders/:id',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('edit_document'),
+    deleteDocumentFolderController,
   );
   router.get(
     '/receipts',

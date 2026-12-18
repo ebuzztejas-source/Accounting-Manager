@@ -46,7 +46,9 @@ export interface InvoiceView {
   contactId: string;
   contactName?: string | null;
   projectId: string | null;
+  projectName?: string | null;
   siteId: string | null;
+  siteName?: string | null;
   quotationId: string | null;
   issueDate: string;
   dueDate: string;
@@ -68,7 +70,8 @@ export interface InvoiceView {
 }
 
 const invoiceColumns = `i.id, i.company_id AS "companyId", i.number, i.contact_id AS "contactId",
-  c.name AS "contactName", i.project_id AS "projectId", i.site_id AS "siteId",
+  c.name AS "contactName", i.project_id AS "projectId", p.name AS "projectName",
+  i.site_id AS "siteId", s.name AS "siteName",
   i.quotation_id AS "quotationId", i.issue_date::text AS "issueDate",
   i.due_date::text AS "dueDate", i.status, i.currency,
   i.exchange_rate::text AS "exchangeRate",
@@ -182,6 +185,8 @@ export async function listInvoices(
   const result = await query<InvoiceView>(
     `SELECT ${invoiceColumns}
        FROM invoices i JOIN contacts c ON c.id = i.contact_id
+       LEFT JOIN projects p ON p.id = i.project_id
+       LEFT JOIN sites s ON s.id = i.site_id
       WHERE ${conditions.join(' AND ')}
       ORDER BY i.issue_date DESC, i.id DESC
       LIMIT $${values.length}`,
@@ -204,6 +209,8 @@ export async function getInvoice(
   const result = await query<InvoiceView>(
     `SELECT ${invoiceColumns} FROM invoices i
        JOIN contacts c ON c.id = i.contact_id
+       LEFT JOIN projects p ON p.id = i.project_id
+       LEFT JOIN sites s ON s.id = i.site_id
       WHERE i.id = $1 AND i.company_id = $2`,
     [id, companyId],
     executor,

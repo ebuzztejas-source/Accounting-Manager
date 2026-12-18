@@ -9,6 +9,8 @@ import { isModuleMocked } from '../../api/client';
 import type { AttachmentItem, LineItem, Quotation } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AttachmentDropzone } from '../../components/AttachmentDropzone';
+import { AttachmentPreviewDialog } from '../../components/AttachmentPreviewDialog';
+import { useAttachmentActions } from '../../components/useAttachmentActions';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ContactPicker } from '../../components/ContactPicker';
 import { DatePicker } from '../../components/DatePicker';
@@ -68,6 +70,7 @@ export function QuotationEditorPage() {
     queryFn: () => listEntityAttachments('quotation', id!),
     enabled: !isNew && !!id && !isModuleMocked('quotations'),
   });
+  const attActions = useAttachmentActions('quotation', isNew ? undefined : id);
 
   useEffect(() => {
     if (existing) {
@@ -439,6 +442,8 @@ export function QuotationEditorPage() {
                   label="Attachments (BOQ / Drawings)"
                   value={attachment}
                   readOnly={isLocked}
+                  onPreviewItem={attActions.setPreview}
+                  onRemoveItem={attActions.removeItem}
                   onChange={(a) => {
                     setAttachment(a);
                     setDirty(true);
@@ -484,6 +489,13 @@ export function QuotationEditorPage() {
         loading={saving}
         onConfirm={handleDelete}
         onCancel={() => setConfirmDeleteOpen(false)}
+      />
+
+      <AttachmentPreviewDialog
+        attachment={attActions.preview}
+        onClose={() => attActions.setPreview(null)}
+        onRename={attActions.rename}
+        onDelete={attActions.remove}
       />
     </div>
   );

@@ -337,6 +337,7 @@ export interface Expense {
   description: string;
   subtotal: Money;
   vatAmount: Money;
+  vatTreatment?: 'standard' | 'exempt' | 'non_creditable';
   total: Money;
   status: VoucherStatus;
   approvedBy?: string;

@@ -6,11 +6,16 @@ import type { RequestMetadata } from '../auth/auth.types.js';
 import {
   attachmentDownloadUrl,
   confirmAttachment,
+  createDocumentFolder,
   deleteAttachment,
+  deleteDocumentFolder,
   listAttachments,
+  listDocumentFolders,
   parseReceiptQuery,
+  patchDocumentFolder,
   presignAttachment,
   searchReceipts,
+  updateAttachment,
   uploadAttachmentDirect,
 } from './attachments.service.js';
 
@@ -70,6 +75,8 @@ export const uploadAttachmentController = asyncHandler(async (req, res) => {
       fileName: file.originalname || 'receipt',
       mimeType: file.mimetype || '',
       category: typeof req.body?.category === 'string' ? req.body.category : undefined,
+      title: typeof req.body?.title === 'string' ? req.body.title : undefined,
+      folderId: typeof req.body?.folderId === 'string' ? req.body.folderId : undefined,
     },
     file.buffer,
     metadata(req),
@@ -82,8 +89,34 @@ export const listAttachmentsController = asyncHandler(async (req, res) => {
     companyId(req),
     req.query.entityType,
     req.query.entityId,
+    req.query.folderId,
   );
   res.json({ data: attachments, meta: {} });
+});
+
+export const patchAttachmentController = asyncHandler(async (req, res) => {
+  const attachment = await updateAttachment(companyId(req), req.params.id ?? '', requestBody(req));
+  res.json({ data: attachment, meta: {} });
+});
+
+export const listDocumentFoldersController = asyncHandler(async (req, res) => {
+  const folders = await listDocumentFolders(companyId(req));
+  res.json({ data: folders, meta: {} });
+});
+
+export const createDocumentFolderController = asyncHandler(async (req, res) => {
+  const folder = await createDocumentFolder(companyId(req), requestBody(req));
+  res.status(201).json({ data: folder, meta: {} });
+});
+
+export const patchDocumentFolderController = asyncHandler(async (req, res) => {
+  const folder = await patchDocumentFolder(companyId(req), req.params.id ?? '', requestBody(req));
+  res.json({ data: folder, meta: {} });
+});
+
+export const deleteDocumentFolderController = asyncHandler(async (req, res) => {
+  await deleteDocumentFolder(companyId(req), req.params.id ?? '');
+  res.status(204).end();
 });
 
 export const attachmentUrlController = asyncHandler(async (req, res) => {
