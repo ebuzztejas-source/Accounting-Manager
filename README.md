@@ -607,7 +607,7 @@ Immutable posted ledger entries and reversal-based corrections preserve an audit
 Full-Stack Developer
 
 - GitHub: [@ibgraphix](https://github.com/ibgraphix)
-- LinkedIn: [(your existing LinkedIn URL)](https://www.linkedin.com/in/ibrahim-shelukindo-a8a496225/)
+- LinkedIn: [Ibrahim Shelukindo](https://www.linkedin.com/in/ibrahim-shelukindo-a8a496225/?utm_source=chatgpt.com)
 
 ---
 
