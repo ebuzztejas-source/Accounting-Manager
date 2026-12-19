@@ -2,7 +2,9 @@ name: Keep Render API awake
 
 on:
   schedule:
-    # Every 10 minutes — keeps the free Render instance from sleeping.
+    # Best-effort only — GitHub cron often delays runs 20-60 min.
+    # For reliable keep-alive use an external pinger (UptimeRobot / cron-job.org)
+    # hitting /health every 5 minutes; this workflow is a backup.
     - cron: '*/10 * * * *'
   workflow_dispatch: {}
 
@@ -10,13 +12,30 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping health endpoint
+      - name: Ping health endpoint until awake
         run: |
-          for i in 1 2 3; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 \
+          # Render cold starts can take 60-120s (migrations run on boot).
+          # Keep retrying for up to ~15 minutes so a single scheduled run
+          # covers the full spin-down window even when cron fires late.
+          deadline=$((SECONDS + 900))
+          attempt=0
+          while [ $SECONDS -lt $deadline ]; do
+            attempt=$((attempt + 1))
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 150 \
               https://accounting-manager-api.onrender.com/health || true)
-            echo "attempt $i -> HTTP $code"
-            [ "$code" = "200" ] && exit 0
+            echo "attempt $attempt -> HTTP $code"
+            if [ "$code" = "200" ]; then
+              # Service is awake — keep pinging every 60s for the rest of
+              # the window so the instance stays warm between cron runs.
+              while [ $SECONDS -lt $deadline ]; do
+                sleep 60
+                code2=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
+                  https://accounting-manager-api.onrender.com/health || true)
+                echo "keepalive -> HTTP $code2"
+              done
+              exit 0
+            fi
             sleep 20
           done
+          echo "Service did not respond 200 within 15 minutes"
           exit 1
