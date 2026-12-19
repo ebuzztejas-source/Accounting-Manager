@@ -34,6 +34,7 @@ interface AttachmentView {
   category: string | null;
   title: string | null;
   folderId: string | null;
+  docKind?: string | null;
   createdAt: string;
 }
 
@@ -175,6 +176,7 @@ export interface VaultDocument {
   category: string | null;
   title: string | null;
   folderId: string | null;
+  docKind: 'certificate' | 'vault' | null;
   uploadedAt: string;
 }
 
@@ -192,6 +194,7 @@ function viewToVaultDocument(v: AttachmentView): VaultDocument {
     category: v.category ?? null,
     title: v.title ?? null,
     folderId: v.folderId ?? null,
+    docKind: v.docKind === 'certificate' || v.docKind === 'vault' ? v.docKind : null,
     uploadedAt: typeof v.createdAt === 'string' ? v.createdAt : '',
   };
 }
@@ -211,7 +214,9 @@ export async function listCompanyDocuments(companyId: string): Promise<CompanyDo
     method: 'GET',
     url: `/api/v1/attachments?entityType=company&entityId=${companyId}`,
   });
-  return res.data.map(viewToVaultDocument);
+  // Certificates page shows only certificate uploads — general vault
+  // documents (doc_kind='vault') live in the Documents explorer instead.
+  return res.data.filter((v) => v.docKind !== 'vault').map(viewToVaultDocument);
 }
 
 export interface VaultUploadOptions {
@@ -220,6 +225,8 @@ export interface VaultUploadOptions {
   category?: string | null;
   title?: string;
   folderId?: string | null;
+  /** 'certificate' for the certificates page; defaults to 'vault'. */
+  docKind?: 'certificate' | 'vault';
 }
 
 export async function uploadVaultDocument(
@@ -251,6 +258,7 @@ export async function uploadVaultDocument(
   if (options.category) form.set('category', options.category);
   if (options.title) form.set('title', options.title);
   if (options.folderId) form.set('folderId', options.folderId);
+  form.set('docKind', options.docKind ?? 'vault');
   form.set('file', prepared, prepared.name);
   const res = await apiRequest<AttachmentView>({
     method: 'POST',
@@ -269,7 +277,7 @@ export async function uploadCompanyDocument(
 ): Promise<CompanyDocument> {
   return uploadVaultDocument(
     file,
-    { entityType: 'company', entityId: companyId, category },
+    { entityType: 'company', entityId: companyId, category, docKind: 'certificate' },
     onProgress,
   );
 }
@@ -294,6 +302,7 @@ export interface DocumentFolder {
   projectId: string | null;
   projectName: string | null;
   name: string;
+  docKind?: string;
   docCount: number;
   createdAt: string;
   updatedAt: string;
@@ -311,6 +320,7 @@ export async function createDocumentFolder(input: {
   name: string;
   parentId?: string | null;
   projectId?: string | null;
+  docKind?: 'vault' | 'certificate';
 }): Promise<DocumentFolder> {
   const res = await apiRequest<DocumentFolder>({
     method: 'POST',

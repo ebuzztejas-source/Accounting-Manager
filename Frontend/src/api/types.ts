@@ -150,6 +150,7 @@ export interface Project {
   id: string;
   companyId: string;
   code: string;
+  number?: string;
   name: string;
   clientId: string;
   clientName: string;
@@ -600,6 +601,8 @@ export interface PayrollRun {
   totalNet: Money;
   totalSdl: Money;
   totalWcf: Money;
+  /** Employee count from the list endpoint (lines are only loaded on detail). */
+  itemCount?: number;
 }
 
 export interface ExportJob {

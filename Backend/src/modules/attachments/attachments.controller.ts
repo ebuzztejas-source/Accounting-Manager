@@ -77,6 +77,7 @@ export const uploadAttachmentController = asyncHandler(async (req, res) => {
       category: typeof req.body?.category === 'string' ? req.body.category : undefined,
       title: typeof req.body?.title === 'string' ? req.body.title : undefined,
       folderId: typeof req.body?.folderId === 'string' ? req.body.folderId : undefined,
+      docKind: typeof req.body?.docKind === 'string' ? req.body.docKind : undefined,
     },
     file.buffer,
     metadata(req),

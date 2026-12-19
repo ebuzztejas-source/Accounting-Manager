@@ -8,6 +8,7 @@ export interface ProjectView {
   id: string;
   companyId: string;
   code: string;
+  number: string | null;
   name: string;
   clientId: string | null;
   clientName?: string | null;
@@ -36,7 +37,7 @@ const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
-const projectColumns = `p.id, p.company_id AS "companyId", p.code, p.name,
+const projectColumns = `p.id, p.company_id AS "companyId", p.code, p.number, p.name,
   p.client_id AS "clientId", p.status,
   p.start_date AS "startDate", p.end_date AS "endDate",
   p.budget_amount::text AS "budgetAmount", p.notes,
@@ -243,14 +244,21 @@ export async function createProject(
   const result = await withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
     async (client) => {
+      const numResult = await query<{ no: string }>(
+        `SELECT next_doc_number($1, 'project', 'PRJ', CURRENT_DATE) AS no`,
+        [companyId],
+        client,
+      );
+      const number = numResult.rows[0]?.no ?? null;
       const inserted = await query<{ id: string }>(
-        `INSERT INTO projects (company_id, code, name, client_id, status,
+        `INSERT INTO projects (company_id, code, number, name, client_id, status,
                                start_date, end_date, budget_amount, notes)
-         VALUES ($1, $2, $3, $4, COALESCE($5, 'active'), $6, $7, $8, $9)
+         VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'active'), $7, $8, $9, $10)
          RETURNING id`,
         [
           companyId,
           values.code,
+          number,
           values.name,
           values.clientId ?? null,
           values.status ?? null,

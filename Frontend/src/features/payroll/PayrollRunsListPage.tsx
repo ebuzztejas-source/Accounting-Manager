@@ -48,7 +48,7 @@ export function PayrollRunsListPage() {
     { key: 'number', header: 'Run #', render: (r) => <span className="font-medium text-[#1E5AA8]">{r.number}</span> },
     { key: 'period', header: 'Payroll Period', render: (r) => r.periodLabel },
     { key: 'payDate', header: 'Pay Date', render: (r) => <span className="tabular-nums">{formatDate(r.payDate)}</span> },
-    { key: 'staff', header: 'Employees', align: 'right', render: (r) => <span className="tabular-nums">{r.lines.length}</span> },
+    { key: 'staff', header: 'Employees', align: 'right', render: (r) => <span className="tabular-nums">{r.itemCount ?? r.lines.length}</span> },
     { key: 'status', header: 'Status', render: (r) => <StatusChip status={r.status} /> },
     { key: 'gross', header: 'Total Gross', align: 'right', render: (r) => <MoneyCell amount={r.totalGross} /> },
     { key: 'net', header: 'Total Net Pay', align: 'right', render: (r) => <MoneyCell amount={r.totalNet} className="font-semibold" /> },

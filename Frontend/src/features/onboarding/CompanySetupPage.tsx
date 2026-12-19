@@ -1,13 +1,34 @@
 import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Eye, FileUp, Trash2 } from 'lucide-react';
 import {
+  ArrowRight,
+  CheckCircle2,
+  ChevronRight,
+  Download,
+  Eye,
+  FileText,
+  FileUp,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  Image as ImageIcon,
+  Pencil,
+  Search,
+  Trash2,
+} from 'lucide-react';
+import {
+  createDocumentFolder,
   deleteAttachment,
+  deleteDocumentFolder,
+  getAttachmentDownloadUrl,
   listCompanyDocuments,
+  listDocumentFolders,
+  updateDocumentFolder,
   updateVaultDocument,
-  uploadCompanyDocument,
+  uploadVaultDocument,
   type CompanyDocument,
+  type DocumentFolder,
 } from '../../api/attachments';
 import { useAuth } from '../../auth/AuthContext';
 import { AttachmentPreviewDialog } from '../../components/AttachmentPreviewDialog';
@@ -16,6 +37,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Skeleton } from '../../components/Skeleton';
 import { useToast } from '../../components/Toast';
 import { formatDate } from '../../lib/dates';
+import { docDisplayName, formatSize } from '../documents/DocumentsPage';
 
 /** Suggested certificate types — not exhaustive; users can add their own. */
 export const SUGGESTED_CERTIFICATES = [
@@ -75,12 +97,98 @@ export function CompanySetupPage() {
   const [error, setError] = useState<unknown>(null);
   const [previewDoc, setPreviewDoc] = useState<CompanyDocument | null>(null);
 
+  // ---------- certificate vault explorer (folder structure like Documents) ----------
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [folderQ, setFolderQ] = useState('');
+
   const docsQuery = useQuery({
     queryKey: ['company-documents', companyId],
     queryFn: () => listCompanyDocuments(companyId || ''),
     enabled: !!companyId,
   });
   const docs = docsQuery.data ?? [];
+
+  const foldersQuery = useQuery({
+    queryKey: ['document-folders'],
+    queryFn: () => listDocumentFolders(),
+    enabled: !!companyId,
+  });
+  // Certificate folders only — vault folders belong to the Documents explorer.
+  const folders = useMemo(
+    () =>
+      (foldersQuery.data ?? []).filter(
+        (f) => (f.docKind ?? 'vault') === 'certificate' && !f.projectId,
+      ),
+    [foldersQuery.data],
+  );
+
+  const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f])), [folders]);
+  const currentFolder = currentFolderId ? (folderById.get(currentFolderId) ?? null) : null;
+
+  const ancestors = useMemo(() => {
+    const chain: DocumentFolder[] = [];
+    let cur = currentFolder;
+    while (cur?.parentId) {
+      const parent = folderById.get(cur.parentId);
+      if (!parent || chain.some((f) => f.id === parent.id)) break;
+      chain.unshift(parent);
+      cur = parent;
+    }
+    return chain;
+  }, [currentFolder, folderById]);
+
+  const childFolders = useMemo(
+    () => folders.filter((f) => (f.parentId ?? null) === currentFolderId),
+    [folders, currentFolderId],
+  );
+
+  const docsInFolder = useMemo(
+    () => docs.filter((d) => (d.folderId ?? null) === currentFolderId),
+    [docs, currentFolderId],
+  );
+
+  const folderTotals = useMemo(() => {
+    const totals = new Map<string, number>();
+    const direct = new Map<string, number>();
+    for (const d of docs) {
+      if (d.folderId) direct.set(d.folderId, (direct.get(d.folderId) ?? 0) + 1);
+    }
+    const kids = new Map<string | null, DocumentFolder[]>();
+    for (const f of folders) {
+      const key = f.parentId ?? null;
+      kids.set(key, [...(kids.get(key) ?? []), f]);
+    }
+    const calc = (id: string): number => {
+      const cached = totals.get(id);
+      if (cached !== undefined) return cached;
+      let total = direct.get(id) ?? 0;
+      for (const child of kids.get(id) ?? []) total += calc(child.id);
+      totals.set(id, total);
+      return total;
+    };
+    for (const f of folders) calc(f.id);
+    return totals;
+  }, [docs, folders]);
+
+  const searching = folderQ.trim().length > 0;
+  const searchResults = useMemo(() => {
+    if (!searching) return [];
+    const term = folderQ.trim().toLowerCase();
+    return docs.filter(
+      (d) =>
+        docDisplayName(d).toLowerCase().includes(term) ||
+        d.fileName.toLowerCase().includes(term) ||
+        (d.category ?? '').toLowerCase().includes(term),
+    );
+  }, [docs, folderQ, searching]);
+
+  const visibleDocs = searching ? searchResults : docsInFolder;
+
+  const explorerInvalidate = () => {
+    void qc.invalidateQueries({ queryKey: ['company-documents', companyId] });
+    void qc.invalidateQueries({ queryKey: ['vault-documents'] });
+    void qc.invalidateQueries({ queryKey: ['document-folders'] });
+  };
 
   const docsByCategory = useMemo(() => {
     const map = new Map<string, CompanyDocument[]>();
@@ -98,10 +206,16 @@ export function CompanySetupPage() {
 
   const uploadMutation = useMutation({
     mutationFn: (input: { file: File; category: string }) =>
-      uploadCompanyDocument(companyId || '', input.file, input.category),
+      uploadVaultDocument(input.file, {
+        entityType: 'company',
+        entityId: companyId || '',
+        category: input.category,
+        docKind: 'certificate',
+        folderId: currentFolderId,
+      }),
     onSuccess: (doc) => {
       pushToast({ title: 'Uploaded', message: `${doc.category ?? ''}: ${doc.fileName}`, variant: 'success' });
-      void qc.invalidateQueries({ queryKey: ['company-documents', companyId] });
+      explorerInvalidate();
     },
     onError: (err) => setError(err),
     onSettled: () => setUploadingKey(null),
@@ -111,10 +225,77 @@ export function CompanySetupPage() {
     mutationFn: (id: string) => deleteAttachment(id),
     onSuccess: () => {
       pushToast({ title: 'Document deleted', variant: 'success' });
-      void qc.invalidateQueries({ queryKey: ['company-documents', companyId] });
+      explorerInvalidate();
     },
     onError: (err) => setError(err),
   });
+
+  const moveDocMutation = useMutation({
+    mutationFn: (input: { id: string; folderId: string | null }) =>
+      updateVaultDocument(input.id, { folderId: input.folderId }),
+    onSuccess: () => explorerInvalidate(),
+    onError: (err) => setError(err),
+  });
+
+  const createFolderMutation = useMutation({
+    mutationFn: (name: string) =>
+      createDocumentFolder({ name, parentId: currentFolderId, projectId: null, docKind: 'certificate' }),
+    onSuccess: (folder) => {
+      pushToast({ title: 'Folder created', message: folder.name, variant: 'success' });
+      explorerInvalidate();
+      setCurrentFolderId(folder.id);
+    },
+    onError: (err) => setError(err),
+  });
+
+  const renameFolderMutation = useMutation({
+    mutationFn: (input: { id: string; name: string }) =>
+      updateDocumentFolder(input.id, { name: input.name }),
+    onSuccess: () => explorerInvalidate(),
+    onError: (err) => setError(err),
+  });
+
+  const deleteFolderMutation = useMutation({
+    mutationFn: (id: string) => deleteDocumentFolder(id),
+    onSuccess: () => {
+      pushToast({ title: 'Folder deleted', variant: 'success' });
+      explorerInvalidate();
+    },
+    onError: (err) => setError(err),
+  });
+
+  const handleNewFolder = () => {
+    const name = window.prompt('Folder name');
+    if (name?.trim()) createFolderMutation.mutate(name.trim());
+  };
+
+  const handleRenameFolder = (folder: DocumentFolder) => {
+    const name = window.prompt('Rename folder', folder.name);
+    if (name?.trim() && name.trim() !== folder.name) {
+      renameFolderMutation.mutate({ id: folder.id, name: name.trim() });
+    }
+  };
+
+  const handleDeleteFolder = (folder: DocumentFolder) => {
+    if (
+      !window.confirm(
+        `Delete folder "${folder.name}"? Documents inside will move to the vault root and subfolders will be removed.`,
+      )
+    ) {
+      return;
+    }
+    if (currentFolderId === folder.id) setCurrentFolderId(folder.parentId);
+    deleteFolderMutation.mutate(folder.id);
+  };
+
+  const handleDownload = async (doc: CompanyDocument) => {
+    try {
+      const url = await getAttachmentDownloadUrl(doc.id);
+      window.open(url, '_blank', 'noopener');
+    } catch (err) {
+      setError(err);
+    }
+  };
 
   const upload = (category: string, file: File) => {
     setError(null);
@@ -138,7 +319,7 @@ export function CompanySetupPage() {
   const canUpload = can('create_document');
 
   return (
-    <div className="max-w-3xl mx-auto">
+    <div className="max-w-5xl mx-auto">
       <PageHeader
         title="Company Certificates"
         subtitle="Upload your company's registration certificates and legal documents. At least one upload is required to continue."
@@ -223,39 +404,243 @@ export function CompanySetupPage() {
         </div>
       ) : null}
 
-      {docs.length > 0 ? (
-        <div className="card-surface p-5 mb-4">
-          <h2 className="text-sm font-semibold text-[#0F172A] mb-3">Uploaded ({docs.length})</h2>
-          <ul className="divide-y divide-[#E2E8F0]">
-            {docs.map((d) => (
-              <li key={d.id} className="py-2 flex items-center gap-3 text-sm">
-                <span className="flex-1 min-w-0 truncate text-[#0F172A]">{d.fileName}</span>
-                <span className="text-xs text-[#64748B] whitespace-nowrap">
-                  {d.category ?? 'Other'} · {formatDate(d.uploadedAt)}
-                </span>
+      <div className="card-surface mb-4 overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E2E8F0] flex flex-wrap items-center gap-3">
+          <h2 className="text-sm font-semibold text-[#0F172A]">Certificate Vault</h2>
+          <nav className="flex items-center gap-1 text-xs min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => setCurrentFolderId(null)}
+              className={`inline-flex items-center gap-1 font-medium rounded-[4px] px-1.5 py-0.5 ${
+                currentFolderId === null ? 'text-[#0F172A]' : 'text-[#1E5AA8] hover:bg-[#EFF6FF]'
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              Certificates
+            </button>
+            {ancestors.map((f) => (
+              <span key={f.id} className="flex items-center gap-1 min-w-0">
+                <ChevronRight className="w-3.5 h-3.5 text-[#CBD5E1] shrink-0" />
                 <button
                   type="button"
-                  onClick={() => setPreviewDoc(d)}
-                  className="text-[#1E5AA8] hover:bg-[#EFF6FF] rounded-[4px] p-1"
-                  title="Preview"
+                  onClick={() => setCurrentFolderId(f.id)}
+                  className="font-medium text-[#1E5AA8] hover:bg-[#EFF6FF] rounded-[4px] px-1.5 py-0.5 truncate"
                 >
-                  <Eye className="w-3.5 h-3.5" />
+                  {f.name}
                 </button>
-                {can('edit_document') ? (
-                  <button
-                    type="button"
-                    onClick={() => deleteMutation.mutate(d.id)}
-                    className="text-[#B91C1C] hover:bg-red-50 rounded-[4px] p-1"
-                    title="Delete"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                ) : null}
-              </li>
+              </span>
             ))}
-          </ul>
+            {currentFolder ? (
+              <span className="flex items-center gap-1 min-w-0">
+                <ChevronRight className="w-3.5 h-3.5 text-[#CBD5E1] shrink-0" />
+                <span className="font-semibold text-[#0F172A] truncate px-1.5 py-0.5 inline-flex items-center gap-1.5">
+                  <Folder className="w-3.5 h-3.5 text-[#1E5AA8]" />
+                  {currentFolder.name}
+                </span>
+              </span>
+            ) : null}
+          </nav>
+          <div className="relative flex-1 min-w-[140px] max-w-[220px]">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#64748B]" />
+            <input
+              type="text"
+              value={folderQ}
+              onChange={(e) => setFolderQ(e.target.value)}
+              placeholder="Search certificates…"
+              className="w-full h-8 pl-8 pr-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
+            />
+          </div>
+          {can('edit_document') ? (
+            <button
+              type="button"
+              onClick={handleNewFolder}
+              className="h-8 px-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              New Folder
+            </button>
+          ) : null}
         </div>
-      ) : null}
+
+        {docsQuery.isLoading || foldersQuery.isLoading ? (
+          <div className="p-4 space-y-2">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : (
+          <>
+            {!searching && childFolders.length > 0 ? (
+              <div className="px-4 pt-4 pb-2 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {childFolders.map((f) => (
+                  <div
+                    key={f.id}
+                    className="group relative border border-[#E2E8F0] rounded-[6px] bg-white hover:border-[#1E5AA8] p-3 cursor-pointer transition-colors"
+                    onClick={() => setCurrentFolderId(f.id)}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <Folder className="w-7 h-7 text-[#1E5AA8] shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium text-[#0F172A] truncate">{f.name}</div>
+                        <div className="text-[11px] text-[#64748B] mt-0.5">
+                          {folderTotals.get(f.id) ?? 0} document{(folderTotals.get(f.id) ?? 0) === 1 ? '' : 's'}
+                        </div>
+                      </div>
+                    </div>
+                    {can('edit_document') ? (
+                      <div className="absolute top-1.5 right-1.5 hidden group-hover:flex gap-0.5">
+                        <button
+                          type="button"
+                          title="Rename folder"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRenameFolder(f);
+                          }}
+                          className="p-1 text-[#64748B] hover:text-[#0F172A] hover:bg-slate-100 rounded"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete folder"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteFolder(f);
+                          }}
+                          className="p-1 text-[#64748B] hover:text-[#B91C1C] hover:bg-red-50 rounded"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {visibleDocs.length === 0 ? (
+              <div className="p-8 text-center">
+                <FolderOpen className="w-8 h-8 text-[#CBD5E1] mx-auto mb-2" />
+                <div className="text-sm font-medium text-[#0F172A]">
+                  {searching ? 'No certificates match your search.' : 'No certificates here'}
+                </div>
+                <div className="text-xs text-[#64748B] mt-1">
+                  {searching
+                    ? ''
+                    : currentFolderId === null
+                      ? 'Upload certificates above, or create a folder to organise them.'
+                      : 'This folder is empty.'}
+                </div>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-sm">
+                  <thead className="bg-slate-50 border-b border-[#E2E8F0]">
+                    <tr>
+                      <th scope="col" className="px-3.5 py-2 text-left text-xs font-semibold text-[#64748B]">Document</th>
+                      {searching ? (
+                        <th scope="col" className="px-3.5 py-2 text-left text-xs font-semibold text-[#64748B]">Folder</th>
+                      ) : null}
+                      <th scope="col" className="px-3.5 py-2 text-left text-xs font-semibold text-[#64748B]">Type</th>
+                      <th scope="col" className="px-3.5 py-2 text-left text-xs font-semibold text-[#64748B]">Size</th>
+                      <th scope="col" className="px-3.5 py-2 text-left text-xs font-semibold text-[#64748B]">Uploaded</th>
+                      <th scope="col" className="px-3.5 py-2 text-right text-xs font-semibold text-[#64748B]">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    {visibleDocs.map((doc) => (
+                      <tr key={doc.id} className="h-[44px] hover:bg-[#F1F5F9]">
+                        <td className="px-3.5 py-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-7 h-7 rounded-[6px] bg-slate-100 text-[#0F2A43] flex items-center justify-center shrink-0">
+                              {doc.mimeType === 'application/pdf' ? (
+                                <FileText className="w-3.5 h-3.5" />
+                              ) : doc.mimeType.startsWith('image/') ? (
+                                <ImageIcon className="w-3.5 h-3.5" />
+                              ) : (
+                                <FolderOpen className="w-3.5 h-3.5" />
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-medium text-[#0F172A] truncate max-w-[280px]" title={docDisplayName(doc)}>
+                                {docDisplayName(doc)}
+                              </div>
+                              <div className="text-[11px] text-[#64748B] truncate max-w-[280px]">
+                                {doc.title && doc.title !== doc.fileName ? `${doc.fileName} · ` : ''}
+                                {doc.category ?? 'Certificate'}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        {searching ? (
+                          <td className="px-3.5 py-2 text-xs text-[#64748B]">
+                            {doc.folderId ? (folderById.get(doc.folderId)?.name ?? '—') : 'Vault root'}
+                          </td>
+                        ) : null}
+                        <td className="px-3.5 py-2 text-xs text-[#64748B] whitespace-nowrap">
+                          {doc.mimeType === 'application/pdf' ? 'PDF' : doc.mimeType.startsWith('image/') ? 'Image' : doc.mimeType}
+                        </td>
+                        <td className="px-3.5 py-2 text-xs text-[#64748B] tabular-nums whitespace-nowrap">{formatSize(doc.sizeBytes)}</td>
+                        <td className="px-3.5 py-2 text-xs text-[#64748B] tabular-nums whitespace-nowrap">{formatDate(doc.uploadedAt)}</td>
+                        <td className="px-3.5 py-2">
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc(doc)}
+                              className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-[#0F172A] hover:bg-slate-100 rounded-[4px]"
+                              title="Preview"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDownload(doc)}
+                              className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-[#1E5AA8] hover:bg-[#EFF6FF] rounded-[4px]"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              Download
+                            </button>
+                            {can('edit_document') ? (
+                              <>
+                                <select
+                                  value={doc.folderId ?? 'none'}
+                                  onChange={(e) =>
+                                    moveDocMutation.mutate({
+                                      id: doc.id,
+                                      folderId: e.target.value === 'none' ? null : e.target.value,
+                                    })
+                                  }
+                                  className="h-7 px-1.5 text-xs bg-white border border-[#E2E8F0] rounded-[4px] max-w-[110px]"
+                                  title="Move to folder"
+                                >
+                                  <option value="none">Vault root</option>
+                                  {folders.map((f) => (
+                                    <option key={f.id} value={f.id}>
+                                      {f.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteMutation.mutate(doc.id)}
+                                  className="inline-flex items-center gap-1 h-7 px-2 text-xs font-medium text-[#B91C1C] hover:bg-red-50 rounded-[4px]"
+                                  title="Delete"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-[#64748B]">

@@ -84,14 +84,22 @@ export function DocumentsPage() {
     queryFn: () => listVaultDocuments(),
     enabled: !!companyId,
   });
-  const docs = docsQuery.data ?? [];
+  // Certificate uploads live in their own section — exclude them here.
+  const docs = useMemo(
+    () => (docsQuery.data ?? []).filter((d) => d.docKind !== 'certificate'),
+    [docsQuery.data],
+  );
 
   const foldersQuery = useQuery({
     queryKey: ['document-folders'],
     queryFn: () => listDocumentFolders(),
     enabled: !!companyId,
   });
-  const folders = foldersQuery.data ?? [];
+  // Vault folders only — certificate folders belong to the Certificates page.
+  const folders = useMemo(
+    () => (foldersQuery.data ?? []).filter((f) => (f.docKind ?? 'vault') === 'vault'),
+    [foldersQuery.data],
+  );
 
   const projectsQuery = useQuery({
     queryKey: [companyId, 'projects', 'folders'],

@@ -119,7 +119,7 @@ export function ProjectDetailPage() {
   return (
     <div>
       <PageHeader
-        title={`${project.code} — ${project.name}`}
+        title={`${project.number ? `${project.number} — ` : ''}${project.code} — ${project.name}`}
         subtitle={`${project.clientName} · ${formatDate(project.startDate)} to ${formatDate(project.endDate)}`}
         backTo="/projects"
         backLabel="Back to Projects"

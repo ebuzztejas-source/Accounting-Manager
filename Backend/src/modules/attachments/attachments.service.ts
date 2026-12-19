@@ -98,12 +98,14 @@ export interface AttachmentView {
   category: string | null;
   title: string | null;
   folderId: string | null;
+  docKind: string | null;
   createdAt: unknown;
 }
 
 const attachmentColumns = `id, entity_type AS "entityType", entity_id AS "entityId",
   file_name AS "fileName", mime_type AS "mimeType", size_bytes::text AS "sizeBytes",
-  checksum, category, title, folder_id AS "folderId", created_at AS "createdAt"`;
+  checksum, category, title, folder_id AS "folderId", doc_kind AS "docKind",
+  created_at AS "createdAt"`;
 
 export async function presignAttachment(
   companyId: string,
@@ -128,13 +130,14 @@ export async function presignAttachment(
       layer: 'route/validation',
     });
   }
+  const docKind = parseDocKind(body.docKind);
   await assertEntityInCompany(undefined, companyId, entityType, entityId);
   const { key } = storageKeyFor(companyId, mimeType);
   await query(
     `INSERT INTO attachment_uploads
        (company_id, storage_key, entity_type, entity_id, file_name,
-        mime_type, size_bytes, expires_at, uploaded_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7, now() + ($8 || ' minutes')::interval, $9)`,
+        mime_type, size_bytes, expires_at, uploaded_by, doc_kind)
+     VALUES ($1,$2,$3,$4,$5,$6,$7, now() + ($8 || ' minutes')::interval, $9, $10)`,
     [
       companyId,
       key,
@@ -145,6 +148,7 @@ export async function presignAttachment(
       sizeBytes,
       String(PENDING_TTL_MINUTES),
       metadata.actorUserId,
+      docKind,
     ],
   );
   const uploadUrl = await getStorage().presignPut(key, mimeType, RECEIPT_MAX_BYTES, PRESIGN_TTL_SECONDS);
@@ -184,10 +188,12 @@ async function confirmUpload(
     mimeType: string;
     sizeBytes: string;
     expiresAt: string;
+    docKind: string | null;
   }>(
     `SELECT id, entity_type AS "entityType", entity_id AS "entityId",
             file_name AS "fileName", mime_type AS "mimeType",
-            size_bytes::text AS "sizeBytes", expires_at::text AS "expiresAt"
+            size_bytes::text AS "sizeBytes", expires_at::text AS "expiresAt",
+            doc_kind AS "docKind"
        FROM attachment_uploads
       WHERE storage_key = $1 AND company_id = $2
       FOR UPDATE`,
@@ -217,8 +223,8 @@ async function confirmUpload(
       const inserted = await query<AttachmentView>(
         `INSERT INTO attachments
            (company_id, entity_type, entity_id, storage_key, file_name,
-            mime_type, size_bytes, checksum, uploaded_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+            mime_type, size_bytes, checksum, doc_kind, uploaded_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          RETURNING ${attachmentColumns}`,
         [
           companyId,
@@ -229,6 +235,7 @@ async function confirmUpload(
           upload.mimeType,
           upload.sizeBytes,
           checksum,
+          upload.docKind,
           userId,
         ],
         client,
@@ -256,6 +263,7 @@ async function assertFolderScope(
   folderId: string,
   entityType: string,
   entityId: string,
+  docKind?: string | null,
 ): Promise<void> {
   if (!VAULT_ENTITY_TYPES.has(entityType)) {
     throw new AppError('VALIDATION_ERROR', 'folderId is only supported for company and project documents.', {
@@ -263,8 +271,8 @@ async function assertFolderScope(
     });
   }
   const expectedProject = entityType === 'project' ? entityId : null;
-  const result = await query<{ projectId: string | null }>(
-    `SELECT project_id AS "projectId" FROM document_folders
+  const result = await query<{ projectId: string | null; docKind: string }>(
+    `SELECT project_id AS "projectId", doc_kind AS "docKind" FROM document_folders
       WHERE id = $1 AND company_id = $2`,
     [folderId, companyId],
   );
@@ -277,6 +285,24 @@ async function assertFolderScope(
       layer: 'route/validation',
     });
   }
+  if (docKind !== undefined) {
+    const kind = docKind ?? 'vault';
+    if ((folder.docKind ?? 'vault') !== kind) {
+      throw new AppError('VALIDATION_ERROR', 'The folder belongs to a different documents section.', {
+        layer: 'route/validation',
+      });
+    }
+  }
+}
+
+function parseDocKind(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (value !== 'certificate' && value !== 'vault') {
+    throw new AppError('VALIDATION_ERROR', 'docKind must be "certificate" or "vault".', {
+      layer: 'route/validation',
+    });
+  }
+  return value;
 }
 
 function optionalTitle(value: unknown): string | null {
@@ -307,6 +333,7 @@ export async function uploadAttachmentDirect(
     category?: string;
     title?: string;
     folderId?: string;
+    docKind?: string;
   },
   file: Buffer,
   metadata: RequestMetadata & { actorUserId: string },
@@ -319,6 +346,7 @@ export async function uploadAttachmentDirect(
       ? input.category.trim().slice(0, 60)
       : null;
   const title = optionalTitle(input.title);
+  const docKind = parseDocKind(input.docKind);
   const folderId =
     typeof input.folderId === 'string' && input.folderId.trim()
       ? uuid(input.folderId.trim(), 'folderId')
@@ -338,7 +366,7 @@ export async function uploadAttachmentDirect(
   }
   await assertEntityInCompany(undefined, companyId, input.entityType, entityId);
   if (folderId) {
-    await assertFolderScope(companyId, folderId, input.entityType, entityId);
+    await assertFolderScope(companyId, folderId, input.entityType, entityId, docKind ?? 'vault');
   }
   const { key } = storageKeyFor(companyId, mimeType);
   await getStorage().put(key, file, mimeType);
@@ -349,10 +377,10 @@ export async function uploadAttachmentDirect(
         const inserted = await query<AttachmentView>(
           `INSERT INTO attachments
              (company_id, entity_type, entity_id, storage_key, file_name,
-              mime_type, size_bytes, checksum, category, title, folder_id, uploaded_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8,$9,$10,$11)
+              mime_type, size_bytes, checksum, category, title, folder_id, doc_kind, uploaded_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8,$9,$10,$11,$12)
            RETURNING ${attachmentColumns}`,
-          [companyId, input.entityType, entityId, key, fileName, mimeType, file.length, category, title, folderId, metadata.actorUserId],
+          [companyId, input.entityType, entityId, key, fileName, mimeType, file.length, category, title, folderId, docKind, metadata.actorUserId],
           client,
         );
         const attachment = inserted.rows[0];
@@ -497,8 +525,8 @@ export async function updateAttachment(
       layer: 'route/validation',
     });
   }
-  const existing = await query<{ entityType: string; entityId: string }>(
-    `SELECT entity_type AS "entityType", entity_id AS "entityId"
+  const existing = await query<{ entityType: string; entityId: string; docKind: string | null }>(
+    `SELECT entity_type AS "entityType", entity_id AS "entityId", doc_kind AS "docKind"
        FROM attachments WHERE id = $1 AND company_id = $2`,
     [id, companyId],
   );
@@ -536,7 +564,13 @@ export async function updateAttachment(
       assignments.push(`folder_id = $${params.length}`);
     } else {
       const folderId = uuid(changes.folderId, 'folderId');
-      await assertFolderScope(companyId, folderId, attachment.entityType, attachment.entityId);
+      await assertFolderScope(
+        companyId,
+        folderId,
+        attachment.entityType,
+        attachment.entityId,
+        attachment.docKind,
+      );
       params.push(folderId);
       assignments.push(`folder_id = $${params.length}`);
     }
@@ -567,6 +601,7 @@ export interface DocumentFolderView {
   projectId: string | null;
   projectName: string | null;
   name: string;
+  docKind: string;
   docCount: number;
   createdAt: unknown;
   updatedAt: unknown;
@@ -574,6 +609,7 @@ export interface DocumentFolderView {
 
 const folderColumns = `f.id, f.company_id AS "companyId", f.parent_id AS "parentId",
   f.project_id AS "projectId", p.name AS "projectName", f.name,
+  f.doc_kind AS "docKind",
   (SELECT count(*)::int FROM attachments a WHERE a.folder_id = f.id) AS "docCount",
   f.created_at AS "createdAt", f.updated_at AS "updatedAt"`;
 
@@ -605,9 +641,9 @@ function folderName(value: unknown): string {
 async function getFolderScope(
   companyId: string,
   folderId: string,
-): Promise<{ id: string; parentId: string | null; projectId: string | null }> {
-  const result = await query<{ id: string; parentId: string | null; projectId: string | null }>(
-    `SELECT id, parent_id AS "parentId", project_id AS "projectId"
+): Promise<{ id: string; parentId: string | null; projectId: string | null; docKind: string }> {
+  const result = await query<{ id: string; parentId: string | null; projectId: string | null; docKind: string }>(
+    `SELECT id, parent_id AS "parentId", project_id AS "projectId", doc_kind AS "docKind"
        FROM document_folders WHERE id = $1 AND company_id = $2`,
     [folderId, companyId],
   );
@@ -628,23 +664,34 @@ export async function createDocumentFolder(
       ? null
       : uuid(input.parentId, 'parentId');
   let projectId: string | null = null;
+  let docKind = 'vault';
   if (parentId) {
     const parent = await getFolderScope(companyId, parentId);
     projectId = parent.projectId;
-  } else if (input.projectId !== undefined && input.projectId !== null && input.projectId !== '') {
-    projectId = uuid(input.projectId, 'projectId');
-    const project = await query<{ id: string }>(
-      `SELECT id FROM projects WHERE id = $1 AND company_id = $2`,
-      [projectId, companyId],
-    );
-    if (!project.rows[0]) {
-      throw new AppError('NOT_FOUND', 'The project was not found.', { layer: 'repository/SQL' });
+    docKind = parent.docKind;
+  } else {
+    if (input.projectId !== undefined && input.projectId !== null && input.projectId !== '') {
+      projectId = uuid(input.projectId, 'projectId');
+      const project = await query<{ id: string }>(
+        `SELECT id FROM projects WHERE id = $1 AND company_id = $2`,
+        [projectId, companyId],
+      );
+      if (!project.rows[0]) {
+        throw new AppError('NOT_FOUND', 'The project was not found.', { layer: 'repository/SQL' });
+      }
     }
+    const requested = parseDocKind(input.docKind) ?? 'vault';
+    if (projectId && requested !== 'vault') {
+      throw new AppError('VALIDATION_ERROR', 'Project folders always belong to the vault.', {
+        layer: 'route/validation',
+      });
+    }
+    docKind = requested;
   }
   const inserted = await query<{ id: string }>(
-    `INSERT INTO document_folders (company_id, parent_id, project_id, name)
-     VALUES ($1, $2, $3, $4) RETURNING id`,
-    [companyId, parentId, projectId, name],
+    `INSERT INTO document_folders (company_id, parent_id, project_id, name, doc_kind)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [companyId, parentId, projectId, name, docKind],
   );
   const created = inserted.rows[0];
   if (!created) {
@@ -697,6 +744,11 @@ export async function patchDocumentFolder(
       const parent = await getFolderScope(companyId, newParentId);
       if ((parent.projectId ?? null) !== (folder.projectId ?? null)) {
         throw new AppError('VALIDATION_ERROR', 'Folders can only move within the same scope.', {
+          layer: 'route/validation',
+        });
+      }
+      if ((parent.docKind ?? 'vault') !== (folder.docKind ?? 'vault')) {
+        throw new AppError('VALIDATION_ERROR', 'Folders can only move within the same vault section.', {
           layer: 'route/validation',
         });
       }

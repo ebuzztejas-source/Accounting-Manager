@@ -113,7 +113,9 @@ export function ProjectsListPage() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="text-xs font-mono text-[#64748B]">{p.code}</div>
+                    <div className="text-xs font-mono text-[#64748B]">
+                      {p.number ? `${p.number} · ` : ''}{p.code}
+                    </div>
                     <h2 className="text-base font-semibold text-[#0F172A] mt-0.5">{p.name}</h2>
                     <div className="text-xs text-[#64748B] mt-0.5">{p.clientName}</div>
                   </div>
@@ -167,6 +169,7 @@ export function ProjectsListPage() {
               placeholder="e.g., PRJ-DAR-05"
               className="w-full h-9 px-2.5 text-sm border border-[#E2E8F0] rounded-[6px]"
             />
+            <p className="text-[11px] text-[#64748B] mt-1">A project number (PRJ-YYYY-00001) is auto-assigned on creation.</p>
           </div>
           <div>
             <label className="block text-xs font-medium text-[#0F172A] mb-1">Project Name *</label>

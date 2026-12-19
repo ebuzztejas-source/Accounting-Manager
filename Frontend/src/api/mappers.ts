@@ -52,6 +52,7 @@ export interface BackendProjectView {
   id: string;
   companyId: string;
   code: string;
+  number?: string | null;
   name: string;
   clientId: string | null;
   clientName?: string | null;
@@ -69,6 +70,7 @@ export function projectViewToProject(v: BackendProjectView, sites: Site[] = []):
     id: v.id,
     companyId: v.companyId,
     code: v.code,
+    number: v.number ?? '',
     name: v.name,
     clientId: v.clientId ?? '',
     clientName: v.clientName ?? '',
@@ -695,6 +697,7 @@ export function payrollRunViewToPayrollRun(v: BackendPayrollRunView): PayrollRun
     totalNet: v.netTotal,
     totalSdl: v.sdlTotal,
     totalWcf: v.wcfTotal,
+    itemCount: v.itemCount,
   };
 }
 
