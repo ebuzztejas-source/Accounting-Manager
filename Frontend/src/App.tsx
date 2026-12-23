@@ -27,6 +27,7 @@ import { ExpensesListPage } from './features/expenses/ExpensesListPage';
 import { ExpenseEditorPage } from './features/expenses/ExpenseEditorPage';
 import { CashVouchersListPage } from './features/expenses/CashVouchersListPage';
 import { CashVoucherEditorPage } from './features/expenses/CashVoucherEditorPage';
+import { ApprovalsPage } from './features/approvals/ApprovalsPage';
 
 import { ReceiptsLibraryPage } from './features/receipts/ReceiptsLibraryPage';
 import { DocumentsPage } from './features/documents/DocumentsPage';
@@ -146,6 +147,7 @@ const router = createBrowserRouter([
       { path: 'cash-vouchers', element: <CashVouchersListPage /> },
       { path: 'cash-vouchers/new', element: <CashVoucherEditorPage /> },
       { path: 'cash-vouchers/:id', element: <CashVoucherEditorPage /> },
+      { path: 'approvals', element: <RequirePermission permission="approve_voucher"><ApprovalsPage /></RequirePermission> },
 
       // Receipts Library & Company Documents
       { path: 'receipts', element: <ReceiptsLibraryPage /> },

@@ -33,6 +33,7 @@ import { ROLE_LABELS } from '../auth/permissions';
 import { cn } from '../lib/cn';
 import { CommandSearch } from './CommandSearch';
 import { CompanySwitcher } from './CompanySwitcher';
+import { NotificationBell } from './NotificationBell';
 import { useToast } from './Toast';
 
 interface NavChild {
@@ -76,6 +77,7 @@ const NAV_GROUPS: NavGroup[] = [
     children: [
       { label: 'Expenses', to: '/expenses' },
       { label: 'Cash vouchers', to: '/cash-vouchers' },
+      { label: 'Approvals', to: '/approvals' },
     ],
   },
   { id: 'receipts', label: 'Receipts', icon: Receipt, to: '/receipts' },
@@ -360,6 +362,8 @@ export function AppShell() {
                 )}
               </div>
             )}
+
+            <NotificationBell />
 
             <button
               type="button"

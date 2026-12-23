@@ -334,6 +334,8 @@ const EXPORT_PARAMS: Record<string, Record<string, unknown>> = {
   journal: {},
   'ledger-account': {}, // filled per-test with accountId
   'ledger-contact': {}, // filled per-test with contactId
+  'cash-vouchers': {},
+  'payroll-runs': {},
   'profit-loss': { from: '2026-03-01', to: '2026-03-31' },
   'balance-sheet': { asOf: '2026-03-31' },
   'trial-balance': { asOf: '2026-03-31' },

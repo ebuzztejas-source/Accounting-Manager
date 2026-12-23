@@ -3,6 +3,10 @@ import { AppError } from '../../errors.js';
 import { query, withTx, type Queryable } from '../../db.js';
 import { decodeCursor, encodeCursor, parseLimit } from '../../pagination.js';
 import { postJournal, reverseJournal } from '../../lib/posting.js';
+import {
+  notifyPayrollRunOutcome,
+  notifyPayrollRunSubmitted,
+} from '../notifications/notifications.service.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import {
   deleteDraftRecord,
@@ -383,7 +387,7 @@ export async function createRun(
     });
   }
   const payDate = parseDate(body.payDate ?? body.pay_date, 'payDate', true);
-  return withTx(
+  const run = await withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
     async (client) => {
       const existing = await query<{ id: string }>(
@@ -422,6 +426,8 @@ export async function createRun(
       return getRun(companyId, runId, client);
     },
   );
+  await notifyPayrollRunSubmitted(companyId, run, metadata.actorUserId);
+  return run;
 }
 
 async function recomputeItem(
@@ -705,7 +711,7 @@ export async function approveRun(
   metadata: RequestMetadata & { actorUserId: string },
 ): Promise<PayrollRunView> {
   requireUuid(runId, 'id');
-  return withTx(
+  const approved = await withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
     async (client) => {
       const run = await getRunRow(companyId, runId, client, true);
@@ -792,6 +798,8 @@ export async function approveRun(
       return getRunRow(companyId, runId, client);
     },
   );
+  await notifyPayrollRunOutcome(companyId, approved, 'approved', metadata.actorUserId);
+  return approved;
 }
 
 export async function payRun(
@@ -803,7 +811,7 @@ export async function payRun(
   requireUuid(runId, 'id');
   const bankAccountId = requireUuid(body.bankAccountId ?? body.bank_account_id, 'bankAccountId');
   const payDate = parseDate(body.date ?? body.payDate ?? body.pay_date, 'date', true);
-  return withTx(
+  const paid = await withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
     async (client) => {
       const run = await getRunRow(companyId, runId, client, true);
@@ -841,6 +849,8 @@ export async function payRun(
       return getRunRow(companyId, runId, client);
     },
   );
+  await notifyPayrollRunOutcome(companyId, paid, 'paid', metadata.actorUserId);
+  return paid;
 }
 
 export async function voidRun(
@@ -851,7 +861,7 @@ export async function voidRun(
 ): Promise<PayrollRunView> {
   requireUuid(runId, 'id');
   const reason = optionalText(body.reason, 'reason', 500);
-  return withTx(
+  const voided = await withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
     async (client) => {
       const run = await getRunRow(companyId, runId, client, true);
@@ -878,6 +888,8 @@ export async function voidRun(
       return getRunRow(companyId, runId, client);
     },
   );
+  await notifyPayrollRunOutcome(companyId, voided, 'void', metadata.actorUserId);
+  return voided;
 }
 
 export async function deleteRun(

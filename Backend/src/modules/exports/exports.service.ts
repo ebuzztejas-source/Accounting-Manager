@@ -30,7 +30,7 @@ const DOWNLOAD_TTL = 600;
 
 const LIST_TYPES = new Set([
   'invoices', 'bills', 'quotations', 'expenses', 'payments', 'journal',
-  'ledger-account', 'ledger-contact',
+  'ledger-account', 'ledger-contact', 'cash-vouchers', 'payroll-runs',
 ]);
 const REPORT_TYPES = new Set([
   'profit-loss', 'balance-sheet', 'trial-balance', 'vat',
@@ -242,6 +242,76 @@ async function buildListTable(
         ],
         rows: rows.rows,
         totals: totalsRow(rows.rows, ['amount', 'taxAmount', 'total'], 'TOTAL'),
+      };
+    }
+    case 'cash-vouchers': {
+      const rows = await query<Record<string, unknown>>(
+        `SELECT v.voucher_no AS "voucherNo", v.voucher_date::text AS "voucherDate",
+                v.payee_name AS payee, v.purpose, v.amount::text,
+                pr.name AS project, s.name AS site, v.status,
+                COALESCE(cr.full_name, cr.email) AS "preparedBy",
+                COALESCE(ap.full_name, ap.email) AS "approvedBy",
+                v.approved_at::text AS "approvedAt",
+                v.created_at::text AS "createdAt"
+           FROM cash_vouchers v
+           LEFT JOIN projects pr ON pr.id = v.project_id
+           LEFT JOIN sites s ON s.id = v.site_id
+           LEFT JOIN users cr ON cr.id = v.created_by
+           LEFT JOIN users ap ON ap.id = v.approved_by
+          WHERE v.company_id = $1
+            AND ($2::text IS NULL OR v.status = $2)
+            AND ($3::uuid IS NULL OR v.project_id = $3)
+            AND ($4::uuid IS NULL OR v.site_id = $4)
+            AND ($5::date IS NULL OR v.voucher_date >= $5)
+            AND ($6::date IS NULL OR v.voucher_date <= $6)
+            AND ($7::text IS NULL OR (v.voucher_no ILIKE '%' || $7 || '%' OR v.payee_name ILIKE '%' || $7 || '%' OR v.purpose ILIKE '%' || $7 || '%'))
+          ORDER BY v.voucher_date DESC, v.voucher_no`,
+        [companyId, p.status ?? null, p.projectId ?? null, p.siteId ?? null, p.from ?? null, p.to ?? null, p.q ?? null],
+      );
+      return {
+        sheetName: 'Cash Vouchers', title: 'Cash Vouchers & Approvals',
+        columns: [
+          textCol('voucherNo', 'Voucher'), dateCol('voucherDate', 'Date'), textCol('payee', 'Payee'),
+          textCol('purpose', 'Purpose'), textCol('project', 'Project'), textCol('site', 'Site'),
+          moneyCol('amount', 'Amount'), textCol('status', 'Status'),
+          textCol('preparedBy', 'Prepared By'), textCol('approvedBy', 'Approved By'),
+          textCol('approvedAt', 'Approved At'), textCol('createdAt', 'Submitted At'),
+        ],
+        rows: rows.rows,
+        totals: totalsRow(rows.rows, ['amount'], 'TOTAL'),
+      };
+    }
+    case 'payroll-runs': {
+      const rows = await query<Record<string, unknown>>(
+        `SELECT r.number,
+                r.period_year || '-' || lpad(r.period_month::text, 2, '0') AS period,
+                r.pay_date::text AS "payDate", r.status,
+                r.gross_total::text AS "grossTotal", r.net_total::text AS "netTotal",
+                COALESCE(ap.full_name, ap.email) AS "approvedBy",
+                r.approved_at::text AS "approvedAt",
+                COALESCE(cr.full_name, cr.email) AS "createdBy",
+                r.created_at::text AS "createdAt"
+           FROM payroll_runs r
+           LEFT JOIN users ap ON ap.id = r.approved_by
+           LEFT JOIN users cr ON cr.id = r.created_by
+          WHERE r.company_id = $1
+            AND ($2::text IS NULL OR r.status = $2)
+            AND ($3::date IS NULL OR r.pay_date >= $3)
+            AND ($4::date IS NULL OR r.pay_date <= $4)
+            AND ($5::text IS NULL OR r.number ILIKE '%' || $5 || '%')
+          ORDER BY r.pay_date DESC, r.number`,
+        [companyId, p.status ?? null, p.from ?? null, p.to ?? null, p.q ?? null],
+      );
+      return {
+        sheetName: 'Payroll Runs', title: 'Payroll Runs & Approvals',
+        columns: [
+          textCol('number', 'Run'), textCol('period', 'Period'), dateCol('payDate', 'Pay Date'),
+          textCol('status', 'Status'), moneyCol('grossTotal', 'Gross'), moneyCol('netTotal', 'Net Pay'),
+          textCol('createdBy', 'Created By'), textCol('approvedBy', 'Approved By'),
+          textCol('approvedAt', 'Approved At'), textCol('createdAt', 'Submitted At'),
+        ],
+        rows: rows.rows,
+        totals: totalsRow(rows.rows, ['grossTotal', 'netTotal'], 'TOTAL'),
       };
     }
     case 'payments': {

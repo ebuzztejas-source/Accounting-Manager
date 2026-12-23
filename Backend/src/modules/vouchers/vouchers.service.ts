@@ -4,6 +4,10 @@ import { query, withTx, type Queryable } from '../../db.js';
 import { decodeCursor, encodeCursor } from '../../pagination.js';
 import { getSettings } from '../companies/companies.service.js';
 import { hasAttachment } from '../attachments/attachments.service.js';
+import {
+  notifyVoucherOutcome,
+  notifyVoucherSubmitted,
+} from '../notifications/notifications.service.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import {
   createPostedExpenseInTx,
@@ -37,6 +41,7 @@ export interface VoucherView {
   approvedBy?: string | null;
   approvedAt?: unknown;
   expenseId: string | null;
+  createdBy: string | null;
   createdAt: unknown;
   updatedAt: unknown;
 }
@@ -47,7 +52,7 @@ const voucherColumns = `v.id, v.company_id AS "companyId", v.voucher_no AS "vouc
   v.site_id AS "siteId", s.name AS "siteName", v.status,
   COALESCE(u.full_name, u.email, v.approved_by::text) AS "approvedBy",
   v.approved_at AS "approvedAt",
-  v.expense_id AS "expenseId",
+  v.expense_id AS "expenseId", v.created_by AS "createdBy",
   v.created_at AS "createdAt", v.updated_at AS "updatedAt"`;
 
 const voucherJoins = `FROM cash_vouchers v
@@ -218,7 +223,7 @@ export async function createVoucher(
   metadata: RequestMetadata & { actorUserId: string },
 ): Promise<VoucherView> {
   const input = parseVoucherBody(body);
-  return withTx(
+  const voucher = await withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
     async (client) => {
       const voucherNo = await nextDocNumber(
@@ -256,6 +261,8 @@ export async function createVoucher(
       return getVoucher(companyId, id, client);
     },
   );
+  await notifyVoucherSubmitted(companyId, voucher, metadata.actorUserId);
+  return voucher;
 }
 
 export async function patchVoucher(
@@ -372,7 +379,7 @@ export async function approveVoucher(
   metadata: RequestMetadata & { actorUserId: string },
 ): Promise<VoucherView> {
   requireUuid(id, 'id');
-  return withTx(
+  const voucher = await withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
     async (client) => {
       const result = await query<{ id: string }>(
@@ -402,6 +409,8 @@ export async function approveVoucher(
       return getVoucher(companyId, id, client);
     },
   );
+  await notifyVoucherOutcome(companyId, voucher, 'approved', metadata.actorUserId);
+  return voucher;
 }
 
 export async function payVoucher(
@@ -411,7 +420,7 @@ export async function payVoucher(
   metadata: RequestMetadata & { actorUserId: string },
 ): Promise<VoucherView> {
   requireUuid(id, 'id');
-  return withTx(
+  const paid = await withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
     async (client) => {
       const locked = await query<{
@@ -494,6 +503,8 @@ export async function payVoucher(
       return getVoucher(companyId, id, client);
     },
   );
+  await notifyVoucherOutcome(companyId, paid, 'paid', metadata.actorUserId);
+  return paid;
 }
 
 export async function voidVoucher(
@@ -502,7 +513,15 @@ export async function voidVoucher(
   metadata: RequestMetadata & { actorUserId: string },
 ): Promise<VoucherView> {
   requireUuid(id, 'id');
-  return transitionVoucher(companyId, id, ['draft', 'approved'], 'void', metadata);
+  const voucher = await transitionVoucher(
+    companyId,
+    id,
+    ['draft', 'approved'],
+    'void',
+    metadata,
+  );
+  await notifyVoucherOutcome(companyId, voucher, 'void', metadata.actorUserId);
+  return voucher;
 }
 
 export async function deleteVoucher(

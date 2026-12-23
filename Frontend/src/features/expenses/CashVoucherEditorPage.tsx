@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CreditCard, Download, Printer, Trash2 } from 'lucide-react';
@@ -70,9 +70,13 @@ export function CashVoucherEditorPage() {
     enabled: !isNew && !!id && !isModuleMocked('cash-vouchers'),
   });
   const attActions = useAttachmentActions('cash_voucher', isNew ? undefined : id);
+  const hydratedFor = useRef<string | null>(null);
 
   useEffect(() => {
-    if (existing) {
+    // Hydrate the form once per record — refetches must not wipe user input
+    // (paidFromAccountId is transient and is not stored on the voucher).
+    if (existing && hydratedFor.current !== existing.id) {
+      hydratedFor.current = existing.id;
       setDate(existing.date);
       setPayeeName(existing.payeeName);
       setProjectId(existing.projectId);

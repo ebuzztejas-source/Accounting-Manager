@@ -668,3 +668,16 @@ export interface DashboardSummary {
   overdueInvoices: Invoice[];
   cashByAccount: BankAccount[];
 }
+
+export interface AppNotification {
+  id: string;
+  companyId: string;
+  type: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  readAt: string | null;
+  createdAt: string;
+}

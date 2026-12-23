@@ -55,6 +55,14 @@ export const env = {
   loginRateLimitPerMin: positiveInteger(process.env.LOGIN_RATE_LIMIT_PER_MIN, 10),
   exportsRateLimitPerMin: positiveInteger(process.env.EXPORTS_RATE_LIMIT_PER_MIN, 10),
   requestTimeoutMs: positiveInteger(process.env.REQUEST_TIMEOUT_MS, 30_000),
+  appBaseUrl: process.env.APP_BASE_URL ?? 'http://localhost:3000',
+  smtpHost: process.env.SMTP_HOST,
+  smtpPort: positiveInteger(process.env.SMTP_PORT, 587),
+  smtpUser: process.env.SMTP_USER,
+  smtpPassword: process.env.SMTP_PASSWORD,
+  mailFrom: process.env.MAIL_FROM,
+  mailFromName: process.env.MAIL_FROM_NAME ?? 'Accounting Manager',
+  approvalReminderHours: positiveInteger(process.env.APPROVAL_REMINDER_HOURS, 24),
 };
 
 export function requireDatabaseUrl(testMode = false): string {

@@ -24,6 +24,7 @@ import { createExportsRouter } from './exports/exports.routes.js';
 import { createAuditRouter } from './audit/audit.routes.js';
 import { createSearchRouter } from './search/search.routes.js';
 import { createCashRegisterRouter } from './cashregister/cashregister.routes.js';
+import { createNotificationsRouter } from './notifications/notifications.routes.js';
 import type { Queryable } from '../db.js';
 
 export function createApiRouter(executor?: Queryable): express.Router {
@@ -53,5 +54,6 @@ export function createApiRouter(executor?: Queryable): express.Router {
   router.use(createAuditRouter(executor));
   router.use(createSearchRouter());
   router.use(createCashRegisterRouter(executor));
+  router.use(createNotificationsRouter(executor));
   return router;
 }

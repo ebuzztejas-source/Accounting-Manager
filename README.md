@@ -391,6 +391,10 @@ The application separates backend infrastructure configuration from frontend run
 | `RATE_LIMIT_PER_MIN` | General API rate limit |
 | `EXPORTS_RATE_LIMIT_PER_MIN` | Export request rate limit |
 | `REQUEST_TIMEOUT_MS` | HTTP request timeout |
+| `APP_BASE_URL` | Frontend URL used in notification email links |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` | SMTP server for notification emails (optional) |
+| `MAIL_FROM` / `MAIL_FROM_NAME` | Sender address and display name for emails |
+| `APPROVAL_REMINDER_HOURS` | Hours a draft voucher/payroll run waits before reminders (default 24) |
 
 #### Frontend — `Frontend/.env`
 

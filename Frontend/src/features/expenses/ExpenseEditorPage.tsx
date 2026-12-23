@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CreditCard, Printer, Trash2 } from 'lucide-react';
@@ -72,9 +72,12 @@ export function ExpenseEditorPage() {
     enabled: !isNew && !!id && !isModuleMocked('expenses'),
   });
   const attActions = useAttachmentActions('expense', isNew ? undefined : id);
+  const hydratedFor = useRef<string | null>(null);
 
   useEffect(() => {
-    if (existing) {
+    // Hydrate the form once per record — refetches must not wipe user input.
+    if (existing && hydratedFor.current !== existing.id) {
+      hydratedFor.current = existing.id;
       setDate(existing.date);
       setSupplierName(existing.supplierName);
       setProjectId(existing.projectId);

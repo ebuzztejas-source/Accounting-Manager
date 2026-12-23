@@ -45,7 +45,7 @@ export function exportTypeForReport(reportKey: string): string {
 /** Backend POST /exports accepted types (mirrors EXPORT_TYPES in exports.service.ts). */
 const BACKEND_EXPORT_TYPES = new Set([
   'invoices', 'bills', 'quotations', 'expenses', 'payments', 'journal',
-  'ledger-account', 'ledger-contact',
+  'ledger-account', 'ledger-contact', 'cash-vouchers', 'payroll-runs',
   'profit-loss', 'balance-sheet', 'trial-balance', 'vat',
   'ageing-receivables', 'ageing-payables',
   'payroll-register', 'payroll-statutory',

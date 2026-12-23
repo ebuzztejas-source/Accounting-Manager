@@ -1,6 +1,7 @@
 import { query } from '../db.js';
 import { getStorage } from '../lib/storage.js';
 import { processExportJob } from '../modules/exports/exports.service.js';
+import { sendApprovalReminders } from '../modules/notifications/notifications.service.js';
 import { logger } from '../logger.js';
 
 const POLL_INTERVAL_MS = 2_000;
@@ -86,6 +87,8 @@ export async function cleanupOldJobs(): Promise<number> {
 let running = 0;
 let timer: NodeJS.Timeout | null = null;
 let cleanupCounter = 0;
+let lastReminderSweep = 0;
+const REMINDER_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 
 async function tick(): Promise<void> {
   try {
@@ -101,6 +104,13 @@ async function tick(): Promise<void> {
     if (cleanupCounter >= 30) {
       cleanupCounter = 0;
       await cleanupOldJobs();
+    }
+    if (Date.now() - lastReminderSweep >= REMINDER_SWEEP_INTERVAL_MS) {
+      lastReminderSweep = Date.now();
+      const reminders = await sendApprovalReminders();
+      if (reminders > 0) {
+        logger.info({ reminders }, 'approval reminders sent');
+      }
     }
   } catch (error) {
     logger.error({ err: error }, 'export worker tick failed');
