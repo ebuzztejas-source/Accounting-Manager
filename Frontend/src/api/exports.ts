@@ -1,4 +1,4 @@
-import { API_BASE_URL } from './auth';
+import { API_BASE_URL, ensureFreshAccessToken } from './auth';
 import { getAccessToken } from '../auth/session';
 import { apiRequest, getActiveCompanyId } from './client';
 import { mockDelay } from './mock/helpers';
@@ -158,13 +158,15 @@ export async function runExportAndDownload(
  * as a blob and open it via an object URL — the API requires the Bearer token.
  */
 export async function openDocumentPdf(path: string): Promise<void> {
-  const token = getAccessToken();
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    headers: {
-      Authorization: `Bearer ${token ?? 'tas-session-token'}`,
-      'X-Company-Id': getActiveCompanyId(),
-    },
+  const headers = (token: string | null) => ({
+    Authorization: `Bearer ${token ?? 'tas-session-token'}`,
+    'X-Company-Id': getActiveCompanyId(),
   });
+  let res = await fetch(`${API_BASE_URL}${path}`, { headers: headers(getAccessToken()) });
+  if (res.status === 401) {
+    const fresh = await ensureFreshAccessToken();
+    if (fresh) res = await fetch(`${API_BASE_URL}${path}`, { headers: headers(fresh) });
+  }
   if (!res.ok) throw new Error(`PDF download failed (${res.status})`);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);

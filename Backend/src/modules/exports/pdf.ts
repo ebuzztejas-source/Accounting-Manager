@@ -63,8 +63,13 @@ interface PdfMeta {
   generatedAt?: string | undefined;
 }
 
-function newDoc(meta: PdfMeta): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
-  const doc = new PDFDocument({ size: 'A4', margin: 50, bufferPages: true });
+function newDoc(
+  meta: PdfMeta,
+  opts?: { size?: 'A4' | 'A5'; landscape?: boolean; margin?: number },
+): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
+  // A5 landscape = 210mm x 148mm (same width as A4 portrait).
+  const size = opts?.size === 'A5' && opts.landscape ? [595.28, 419.53] : (opts?.size ?? 'A4');
+  const doc = new PDFDocument({ size, margin: opts?.margin ?? 50, bufferPages: true });
   const done = collect(doc);
   const drawFooter = (pageIndex: number) => {
     doc.switchToPage(pageIndex);
@@ -323,6 +328,412 @@ export async function renderDocumentPdf(meta: PdfMeta, spec: DocSpec): Promise<B
   const sigY = Math.min(y + 30, doc.page.height - 90);
   doc.moveTo(50, sigY).lineTo(220, sigY).stroke();
   doc.fontSize(8).text(spec.signatureLabel ?? 'Authorised signature', 50, sigY + 4, { width: 170 });
+  doc.end();
+  return done;
+}
+
+// ---------------- Tax invoice PDF (TRA-style layout) ----------------
+
+export interface InvoicePdfLine {
+  description: string;
+  quantity: string;
+  unit: string | null;
+  unitPrice: string;
+  /** Line amount before VAT (CTS column). */
+  amount: string;
+  /** Line VAT amount. */
+  vat: string;
+  /** Line total including VAT. */
+  total: string;
+}
+
+export interface InvoicePdfSpec {
+  number: string;
+  issueDate: string;
+  dueDate: string;
+  currency: string;
+  clientName: string;
+  clientTin?: string | null | undefined;
+  clientMeta?: string[] | undefined;
+  projectSite?: string | undefined;
+  vatLabel: string;
+  lines: InvoicePdfLine[];
+  totals: Array<{ label: string; value: string; bold?: boolean | undefined }>;
+  notes?: string | null | undefined;
+  terms?: string | null | undefined;
+}
+
+function drawInvoiceCompanyBlock(
+  doc: PDFKit.PDFDocument,
+  company: CompanyProfile,
+  y: number,
+  width: number,
+): number {
+  doc.fontSize(14).font('Helvetica-Bold')
+    .text(company.legalName ?? company.name, 50, y, { width });
+  let cy = doc.y + 3;
+  doc.fontSize(9).font('Helvetica');
+  const address = [company.address, company.city].filter(Boolean).join(', ');
+  if (address) {
+    doc.text(address, 50, cy, { width });
+    cy = doc.y + 1;
+  }
+  const tinVat = [
+    company.tin ? `TIN: ${company.tin}` : null,
+    company.vrn ? `VAT: ${company.vrn}` : null,
+  ].filter(Boolean).join('   ');
+  if (tinVat) {
+    doc.font('Helvetica-Bold').text(tinVat, 50, cy, { width });
+    cy = doc.y + 1;
+  }
+  const contact = [company.phone, company.email].filter(Boolean).join(' | ');
+  if (contact) {
+    doc.font('Helvetica').text(contact, 50, cy, { width });
+    cy = doc.y;
+  }
+  return cy;
+}
+
+export async function renderInvoicePdf(meta: PdfMeta, spec: InvoicePdfSpec): Promise<Buffer> {
+  const { doc, done } = newDoc(meta, { size: 'A5', landscape: true });
+  const company = meta.company;
+  const usable = doc.page.width - 100;
+  const rightW = 190;
+  const rightX = doc.page.width - 50 - rightW;
+
+  // ---- Header: company block left, TAX INVOICE title right ----
+  const letterhead = await letterheadFor(company);
+  let leftBottom: number;
+  if (letterhead.image) {
+    try {
+      doc.image(letterhead.image, 50, 50, { fit: [240, 90] });
+      leftBottom = 148;
+    } catch {
+      leftBottom = drawInvoiceCompanyBlock(doc, company, 50, usable - rightW - 10);
+    }
+  } else {
+    leftBottom = drawInvoiceCompanyBlock(doc, company, 50, usable - rightW - 10);
+  }
+
+  let ty = 50;
+  doc.fontSize(17).font('Helvetica-Bold')
+    .text('TAX INVOICE', rightX, ty, { width: rightW, align: 'right' });
+  ty = doc.y + 2;
+  doc.fontSize(10).font('Helvetica-Bold')
+    .text(`No. ${spec.number}`, rightX, ty, { width: rightW, align: 'right' });
+  ty = doc.y + 1;
+  doc.fontSize(9).font('Helvetica')
+    .text(`DATE: ${spec.issueDate}`, rightX, ty, { width: rightW, align: 'right' });
+  ty = doc.y;
+  doc.text(`Due: ${spec.dueDate}`, rightX, ty, { width: rightW, align: 'right' });
+  const rightBottom = doc.y;
+
+  let y = Math.max(leftBottom, rightBottom) + 12;
+  doc.moveTo(50, y).lineTo(doc.page.width - 50, y).strokeColor('#0F2A43').lineWidth(1).stroke();
+  doc.strokeColor('#000000');
+  y += 12;
+
+  // ---- Bill To ----
+  doc.fontSize(9).font('Helvetica-Bold').text('Bill To:', 50, y);
+  y = doc.y + 1;
+  doc.fontSize(11).font('Helvetica-Bold')
+    .text(spec.clientName, 50, y, { width: usable });
+  y = doc.y + 1;
+  doc.fontSize(9).font('Helvetica');
+  for (const line of spec.clientMeta ?? []) {
+    if (line) {
+      doc.text(line, 50, y, { width: usable });
+      y = doc.y;
+    }
+  }
+  if (spec.clientTin) {
+    doc.font('Helvetica-Bold').text(`TIN: ${spec.clientTin}`, 50, y, { width: usable });
+    y = doc.y;
+  }
+  if (spec.projectSite) {
+    doc.font('Helvetica').text(spec.projectSite, 50, y, { width: usable });
+    y = doc.y;
+  }
+  y += 10;
+
+  // ---- Items table ----
+  const descW = usable - 40 - 80 - 80 - 64 - 80;
+  const cols = [
+    { label: 'QTY', w: 40, align: 'left' as const },
+    { label: 'PARTICULARS', w: descW, align: 'left' as const },
+    { label: `@ ${spec.currency}`, w: 80, align: 'right' as const },
+    { label: 'CTS.', w: 80, align: 'right' as const },
+    { label: spec.vatLabel, w: 64, align: 'right' as const },
+    { label: 'TOTAL', w: 80, align: 'right' as const },
+  ];
+  const moneyOf = (v: string) => money(v, spec.currency);
+
+  const drawHeader = () => {
+    doc.fontSize(8).font('Helvetica-Bold');
+    let x = 50;
+    let h = 0;
+    for (const col of cols) {
+      h = Math.max(h, doc.heightOfString(col.label, { width: col.w - 4 }));
+      x += col.w;
+    }
+    x = 50;
+    for (const col of cols) {
+      doc.text(col.label, x, y, { width: col.w - 4, align: col.align });
+      x += col.w;
+    }
+    y += h + 3;
+    doc.moveTo(50, y).lineTo(doc.page.width - 50, y).strokeColor('#0F2A43').lineWidth(0.8).stroke();
+    doc.strokeColor('#000000');
+    y += 4;
+  };
+
+  const drawRow = (cells: string[], bold = false) => {
+    doc.fontSize(8).font(bold ? 'Helvetica-Bold' : 'Helvetica');
+    let h = 0;
+    cells.forEach((cell, i) => {
+      h = Math.max(h, doc.heightOfString(cell, { width: cols[i]!.w - 4 }));
+    });
+    if (y + h + 4 > doc.page.height - 90) {
+      doc.addPage();
+      y = 60;
+      drawHeader();
+    }
+    let x = 50;
+    cells.forEach((cell, i) => {
+      doc.text(cell, x, y, { width: cols[i]!.w - 4, align: cols[i]!.align });
+      x += cols[i]!.w;
+    });
+    y += h + 5;
+  };
+
+  drawHeader();
+  for (const line of spec.lines) {
+    drawRow([
+      line.quantity,
+      line.description || line.unit || '',
+      moneyOf(line.unitPrice),
+      moneyOf(line.amount),
+      moneyOf(line.vat),
+      moneyOf(line.total),
+    ]);
+  }
+  y += 4;
+
+  // ---- Totals ----
+  const totalX = doc.page.width - 50 - 190;
+  for (const total of spec.totals) {
+    if (y > doc.page.height - 120) {
+      doc.addPage();
+      y = 60;
+    }
+    doc.fontSize(9).font(total.bold ? 'Helvetica-Bold' : 'Helvetica');
+    doc.text(total.label, totalX, y, { width: 100, align: 'right', lineBreak: false });
+    doc.text(total.value, totalX + 105, y, { width: 80, align: 'right', lineBreak: false });
+    y = doc.y + 4;
+  }
+  y += 6;
+
+  // ---- Notes / terms ----
+  if (spec.notes || spec.terms) {
+    if (y > doc.page.height - 140) {
+      doc.addPage();
+      y = 60;
+    }
+    doc.fontSize(8).font('Helvetica');
+    if (spec.notes) {
+      doc.text(`Notes: ${spec.notes}`, 50, y, { width: usable });
+      y = doc.y + 3;
+    }
+    if (spec.terms) {
+      doc.text(`Terms: ${spec.terms}`, 50, y, { width: usable });
+      y = doc.y + 4;
+    }
+  }
+
+  // ---- Company contact footer (last page) ----
+  // Must stay above the bottom margin: pdfkit moves text starting beyond
+  // page.maxY (= height - margin) onto a new page, leaving a blank page.
+  const contactBits = [company.name, company.phone ? `Tel: ${company.phone}` : null, company.email]
+    .filter(Boolean) as string[];
+  if (contactBits.length) {
+    doc.fontSize(8).font('Helvetica').fillColor('#444444')
+      .text(contactBits.join('  ·  '), 50, doc.page.height - 74, {
+        width: usable,
+        align: 'center',
+        lineBreak: false,
+      });
+    doc.fillColor('#000000');
+  }
+
+  doc.end();
+  return done;
+}
+
+// ---------------- Petty cash voucher PDF ----------------
+
+export interface VoucherPdfSpec {
+  number: string;
+  date: string;
+  payeeName: string;
+  purpose: string;
+  amount: string;
+  currency: string;
+  debitAccount?: string | null | undefined;
+  projectSite?: string | undefined;
+  preparedBy?: string | null | undefined;
+  approvedBy?: string | null | undefined;
+  notes?: string | null | undefined;
+}
+
+function splitMoney(value: string): { shs: string; cts: string } {
+  const num = Number(value ?? 0);
+  const safe = Number.isFinite(num) ? num : 0;
+  const negative = safe < 0;
+  const abs = Math.abs(safe);
+  const shs = Math.floor(abs);
+  const cts = Math.round((abs - shs) * 100);
+  const shsStr = new Intl.NumberFormat('en-US').format(shs);
+  return { shs: `${negative ? '-' : ''}${shsStr}`, cts: String(cts).padStart(2, '0') };
+}
+
+export async function renderVoucherPdf(meta: PdfMeta, spec: VoucherPdfSpec): Promise<Buffer> {
+  const { doc, done } = newDoc(meta, { size: 'A5', landscape: true });
+  const company = meta.company;
+  const usable = doc.page.width - 100;
+  const rightW = 190;
+  const rightX = doc.page.width - 50 - rightW;
+
+  // ---- Header ----
+  const letterhead = await letterheadFor(company);
+  let leftBottom: number;
+  if (letterhead.image) {
+    try {
+      doc.image(letterhead.image, 50, 50, { fit: [240, 90] });
+      leftBottom = 148;
+    } catch {
+      leftBottom = drawInvoiceCompanyBlock(doc, company, 50, usable - rightW - 10);
+    }
+  } else {
+    leftBottom = drawInvoiceCompanyBlock(doc, company, 50, usable - rightW - 10);
+  }
+
+  let ty = 50;
+  doc.fontSize(17).font('Helvetica-Bold')
+    .text('PETTY CASH VOUCHER', rightX, ty, { width: rightW, align: 'right' });
+  ty = doc.y + 2;
+  doc.fontSize(10).font('Helvetica-Bold')
+    .text(`No. ${spec.number}`, rightX, ty, { width: rightW, align: 'right' });
+  ty = doc.y + 1;
+  doc.fontSize(9).font('Helvetica')
+    .text(`Date: ${spec.date}`, rightX, ty, { width: rightW, align: 'right' });
+  const rightBottom = doc.y;
+
+  let y = Math.max(leftBottom, rightBottom) + 12;
+  doc.moveTo(50, y).lineTo(doc.page.width - 50, y).strokeColor('#0F2A43').lineWidth(1).stroke();
+  doc.strokeColor('#000000');
+  y += 10;
+
+  // ---- Paid-to meta ----
+  doc.fontSize(9).font('Helvetica');
+  doc.font('Helvetica-Bold').text('Paid To: ', 50, y, { lineBreak: false })
+    .font('Helvetica').text(spec.payeeName || '—');
+  y = doc.y + 1;
+  if (spec.projectSite) {
+    doc.text(spec.projectSite, 50, y);
+    y = doc.y;
+  }
+  y += 8;
+
+  // ---- Voucher table ----
+  const cols = [
+    { label: 'PARTICULARS', w: usable - 170 - 90 - 50 - 110, align: 'left' as const },
+    { label: 'DEBIT ACCOUNT', w: 170, align: 'left' as const },
+    { label: 'SHS.', w: 90, align: 'right' as const },
+    { label: 'CTS.', w: 50, align: 'right' as const },
+    { label: 'SIGNATURE', w: 110, align: 'left' as const },
+  ];
+  const { shs, cts } = splitMoney(spec.amount);
+
+  const drawHeader = () => {
+    doc.fontSize(8).font('Helvetica-Bold');
+    let x = 50;
+    let h = 0;
+    for (const col of cols) h = Math.max(h, doc.heightOfString(col.label, { width: col.w - 4 }));
+    x = 50;
+    for (const col of cols) {
+      doc.text(col.label, x, y, { width: col.w - 4, align: col.align });
+      x += col.w;
+    }
+    y += h + 3;
+    doc.moveTo(50, y).lineTo(doc.page.width - 50, y).strokeColor('#0F2A43').lineWidth(0.8).stroke();
+    doc.strokeColor('#000000');
+    y += 4;
+  };
+
+  drawHeader();
+  const cells = [spec.purpose || '—', spec.debitAccount || '—', shs, cts, ''];
+  doc.fontSize(9).font('Helvetica');
+  let h = 0;
+  cells.forEach((cell, i) => {
+    h = Math.max(h, doc.heightOfString(cell, { width: cols[i]!.w - 4 }));
+  });
+  if (y + h + 4 > doc.page.height - 140) {
+    doc.addPage();
+    y = 60;
+    drawHeader();
+  }
+  let x = 50;
+  cells.forEach((cell, i) => {
+    doc.text(cell, x, y, { width: cols[i]!.w - 4, align: cols[i]!.align });
+    x += cols[i]!.w;
+  });
+  y += h + 6;
+  doc.moveTo(50, y).lineTo(doc.page.width - 50, y).strokeColor('#0F2A43').lineWidth(0.8).stroke();
+  doc.strokeColor('#000000');
+  y += 4;
+
+  // ---- TOTAL row ----
+  doc.fontSize(9).font('Helvetica-Bold');
+  doc.text('TOTAL', 50, y, { width: cols[0]!.w + cols[1]!.w - 4 });
+  doc.text(shs, 50 + cols[0]!.w + cols[1]!.w, y, { width: cols[2]!.w - 4, align: 'right' });
+  doc.text(cts, 50 + cols[0]!.w + cols[1]!.w + cols[2]!.w, y, { width: cols[3]!.w - 4, align: 'right' });
+  y = doc.y + 10;
+
+  if (spec.notes) {
+    doc.fontSize(8).font('Helvetica').text(`Notes: ${spec.notes}`, 50, y, { width: usable });
+    y = doc.y + 4;
+  }
+
+  // ---- Signature lines ----
+  const sigY = Math.min(y + 40, doc.page.height - 110);
+  const third = usable / 3;
+  const sigLabels = ["Receiver's Signature", 'Phone Number', 'Debit approved by'];
+  sigLabels.forEach((label, i) => {
+    const sx = 50 + i * third;
+    doc.moveTo(sx, sigY).lineTo(sx + third - 20, sigY).stroke();
+    doc.fontSize(8).font('Helvetica')
+      .text(label + (i === 2 && spec.approvedBy ? ` — ${spec.approvedBy}` : ''), sx, sigY + 4, {
+        width: third - 20,
+      });
+  });
+  if (spec.preparedBy) {
+    doc.fontSize(8).text(`Prepared by: ${spec.preparedBy}`, 50, sigY + 24, { width: usable });
+  }
+
+  // ---- Company contact footer ----
+  // Must stay above the bottom margin (see invoice renderer note).
+  const contactBits = [company.name, company.phone ? `Tel: ${company.phone}` : null, company.email]
+    .filter(Boolean) as string[];
+  if (contactBits.length) {
+    doc.fontSize(8).font('Helvetica').fillColor('#444444')
+      .text(contactBits.join('  ·  '), 50, doc.page.height - 74, {
+        width: usable,
+        align: 'center',
+        lineBreak: false,
+      });
+    doc.fillColor('#000000');
+  }
+
   doc.end();
   return done;
 }

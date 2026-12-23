@@ -39,7 +39,7 @@ const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
 const projectColumns = `p.id, p.company_id AS "companyId", p.code, p.number, p.name,
   p.client_id AS "clientId", p.status,
-  p.start_date AS "startDate", p.end_date AS "endDate",
+  p.start_date::text AS "startDate", p.end_date::text AS "endDate",
   p.budget_amount::text AS "budgetAmount", p.notes,
   p.created_at AS "createdAt", p.updated_at AS "updatedAt"`;
 

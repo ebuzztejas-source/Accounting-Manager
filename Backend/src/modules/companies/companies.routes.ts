@@ -11,6 +11,7 @@ import type { Queryable } from '../../db.js';
 import {
   createCompanyController,
   getCompanyController,
+  getCompanyImageController,
   getSettingsController,
   listCompaniesController,
   lockDateController,
@@ -45,6 +46,12 @@ export function createCompaniesRouter(executor?: Queryable): express.Router {
     requireRole('owner', 'accountant'),
     singleFile('file'),
     uploadLogoController,
+  );
+  router.get(
+    '/companies/:id/images/:kind',
+    authenticate,
+    requireCompanyParam('id', executor),
+    getCompanyImageController,
   );
   router.post(
     '/companies/:id/letterhead',

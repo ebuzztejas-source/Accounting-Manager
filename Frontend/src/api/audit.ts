@@ -16,14 +16,26 @@ export interface BackupListResult {
   staleAfterHours: number;
 }
 
+function formatByteSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function toBackupRun(v: Record<string, unknown>): BackupRun {
   const status = String(v.status ?? 'success');
+  const sizeBytes = v.sizeBytes === null || v.sizeBytes === undefined ? null : Number(v.sizeBytes);
   return {
     id: String(v.id ?? ''),
     timestamp: String(v.startedAt ?? v.finishedAt ?? ''),
     type: String(v.kind ?? 'scheduled') === 'manual' ? 'manual' : 'automated',
     status: (status === 'success' ? 'ok' : status === 'failed' ? 'failing' : 'running') as BackupRun['status'],
-    sizeMb: v.sizeMb === null || v.sizeMb === undefined ? '—' : String(v.sizeMb),
+    sizeMb:
+      sizeBytes !== null && Number.isFinite(sizeBytes)
+        ? formatByteSize(sizeBytes)
+        : v.sizeMb === null || v.sizeMb === undefined
+          ? '—'
+          : String(v.sizeMb),
     durationSec: v.durationSec === null || v.durationSec === undefined ? 0 : Number(v.durationSec),
     checksum: String(v.checksum ?? '—'),
     notes: String(v.notes ?? v.error ?? ''),
@@ -66,7 +78,7 @@ export async function triggerManualBackup(notes?: string): Promise<BackupRun> {
         timestamp: new Date().toISOString(),
         type: 'manual',
         status: 'ok',
-        sizeMb: '143.2',
+        sizeMb: '143.2 MB',
         durationSec: 19,
         checksum: `sha256:${Math.random().toString(16).slice(2, 10)}f4e1`,
         notes: notes ?? 'Manual pre-audit snapshot completed',

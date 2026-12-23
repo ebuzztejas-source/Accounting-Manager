@@ -21,7 +21,7 @@ import { getVoucher } from '../vouchers/vouchers.service.js';
 import { getExpense } from '../expenses/expenses.service.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import { tableToXlsx, exportFileName } from './xlsx.js';
-import { renderReportPdf, renderDocumentPdf, money, type DocSpec, type DocLine } from './pdf.js';
+import { renderReportPdf, renderDocumentPdf, renderInvoicePdf, renderVoucherPdf, money, type DocSpec, type DocLine, type InvoicePdfSpec, type VoucherPdfSpec } from './pdf.js';
 import type { CompanyProfile, TableColumn, TableData } from './types.js';
 
 const d = (value: unknown) => new Decimal(String(value ?? 0));
@@ -803,16 +803,17 @@ async function companyBankDetails(companyId: string): Promise<string[]> {
   ];
 }
 
-async function partyMeta(contactId: string | null | undefined): Promise<{ name: string; meta: string[] }> {
-  if (!contactId) return { name: '—', meta: [] };
+async function partyMeta(contactId: string | null | undefined): Promise<{ name: string; meta: string[]; tin: string | null }> {
+  if (!contactId) return { name: '—', meta: [], tin: null };
   const result = await query<{ name: string; tin: string | null; phone: string | null; email: string | null }>(
     `SELECT name, tin, phone, email FROM contacts WHERE id = $1`,
     [contactId],
   );
   const row = result.rows[0];
-  if (!row) return { name: '—', meta: [] };
+  if (!row) return { name: '—', meta: [], tin: null };
   return {
     name: row.name,
+    tin: row.tin,
     meta: [row.tin ? `TIN: ${row.tin}` : null, [row.phone, row.email].filter(Boolean).join(' | ') || null]
       .filter(Boolean) as string[],
   };
@@ -863,36 +864,38 @@ export async function renderDocumentPdfFor(
     const site = inv.siteId
       ? await query<{ name: string }>(`SELECT name FROM sites WHERE id = $1`, [inv.siteId])
       : { rows: [] as Array<{ name: string }> };
-    const spec: DocSpec = {
-      kind: 'invoice',
+    const rates = [...new Set((inv.items ?? []).map((i) => i.taxRate).filter(Boolean))];
+    const vatLabel = rates.length === 1 && rates[0] ? `${rates[0]}% VAT` : 'VAT';
+    const spec: InvoicePdfSpec = {
       number: inv.number,
-      dateLabel: 'Invoice date', dateValue: inv.issueDate,
-      secondLabel: 'Due date', secondValue: inv.dueDate,
-      partyLabel: 'Bill to', partyName: party.name, partyMeta: party.meta,
+      issueDate: inv.issueDate,
+      dueDate: inv.dueDate,
+      currency: inv.currency,
+      clientName: party.name,
+      clientTin: party.tin,
+      clientMeta: party.meta,
       projectSite: projectSiteLabel(inv.projectId, inv.siteId, project.rows[0]?.name, site.rows[0]?.name),
+      vatLabel,
       lines: (inv.items ?? []).map((item) => ({
         description: item.description,
         quantity: item.quantity,
         unit: item.unit,
         unitPrice: item.unitPrice,
-        taxRate: item.taxRate,
-        amount: item.lineTotal,
+        amount: item.lineSubtotal,
+        vat: item.lineTax,
+        total: item.lineTotal,
       })),
-      columns: ITEM_COLUMNS,
-      lineCells: itemCells,
       totals: [
-        { label: 'Subtotal', value: money(inv.subtotal, inv.currency) },
-        { label: 'VAT', value: money(inv.taxTotal, inv.currency) },
-        { label: 'Total', value: money(inv.total, inv.currency) },
+        { label: 'SUB-TOTAL', value: money(inv.subtotal, inv.currency) },
+        { label: vatLabel, value: money(inv.taxTotal, inv.currency) },
+        { label: 'TOTAL', value: money(inv.total, inv.currency), bold: true },
         { label: 'Amount paid', value: money(inv.amountPaid, inv.currency) },
         { label: 'Balance', value: money(inv.balance, inv.currency) },
       ],
       notes: inv.notes,
       terms: inv.terms,
-      bankDetails,
-      signatureLabel: 'Authorised signature',
     };
-    return renderDocumentPdf(meta, spec);
+    return renderInvoicePdf(meta, spec);
   }
 
   if (kind === 'quotation') {
@@ -962,19 +965,26 @@ export async function renderDocumentPdfFor(
 
   if (kind === 'voucher') {
     const v = await getVoucher(companyId, id);
-    const spec: DocSpec = {
-      kind: 'voucher',
+    let debitAccount: string | null = null;
+    if (v.expenseId) {
+      const acc = await query<{ name: string }>(
+        `SELECT a.name FROM expenses e JOIN accounts a ON a.id = e.expense_account_id WHERE e.id = $1`,
+        [v.expenseId],
+      );
+      debitAccount = acc.rows[0]?.name ?? null;
+    }
+    const spec: VoucherPdfSpec = {
       number: v.voucherNo,
-      dateLabel: 'Date', dateValue: v.voucherDate,
-      partyLabel: 'Payee', partyName: v.payeeName,
+      date: v.voucherDate,
+      payeeName: v.payeeName,
+      purpose: v.purpose,
+      amount: v.amount,
+      currency: company.baseCurrency,
+      debitAccount,
       projectSite: projectSiteLabel(v.projectId, v.siteId, v.projectName, v.siteName),
-      lines: [{ description: v.purpose || 'Cash payment', amount: v.amount }],
-      columns: ['Description', 'Amount'],
-      lineCells: (line) => [line.description, money(line.amount)],
-      totals: [{ label: 'Amount', value: money(v.amount) }],
-      bankDetails,
+      approvedBy: v.approvedBy ?? null,
     };
-    return renderDocumentPdf(meta, spec);
+    return renderVoucherPdf(meta, spec);
   }
 
   if (kind === 'expense') {

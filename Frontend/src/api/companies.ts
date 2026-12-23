@@ -1,5 +1,5 @@
 import { apiRequest, ApiClientError, generateRequestId, isModuleMocked } from './client';
-import { API_BASE_URL } from './auth';
+import { API_BASE_URL, ensureFreshAccessToken } from './auth';
 import { getAccessToken } from '../auth/session';
 import { assertPermission, mockDelay, throwNotFound } from './mock/helpers';
 import { appendAuditLog, mockDb } from './mock/store';
@@ -62,6 +62,8 @@ function companyViewToCompany(v: BackendCompanyView): Company {
     baseCurrency: v.baseCurrency,
     defaultVatRate: v.defaultVatRate,
     periodLockDate: v.lockDate ?? null,
+    logoKey: v.logoKey ?? null,
+    letterheadKey: v.letterheadKey ?? null,
     numbering: { ...DEFAULT_NUMBERING },
   };
 }
@@ -248,6 +250,35 @@ export function validateCompanyImage(kind: CompanyImageKind, file: File): string
     return `${rules.label} exceeds the ${rules.maxBytes / (1024 * 1024)} MB limit.`;
   }
   return null;
+}
+
+/**
+ * Fetches a stored company image (logo/letterhead) as an object URL.
+ * Returns null when no image is set or the fetch fails.
+ */
+export async function fetchCompanyImageObjectUrl(
+  companyId: string,
+  kind: CompanyImageKind,
+): Promise<string | null> {
+  if (isModuleMocked('companies')) return null;
+  try {
+    const headers: Record<string, string> = { 'X-Company-Id': companyId };
+    const token = getAccessToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    let res = await fetch(`${API_BASE_URL}/api/v1/companies/${companyId}/images/${kind}`, { headers });
+    if (res.status === 401) {
+      const fresh = await ensureFreshAccessToken();
+      if (fresh) {
+        headers.Authorization = `Bearer ${fresh}`;
+        res = await fetch(`${API_BASE_URL}/api/v1/companies/${companyId}/images/${kind}`, { headers });
+      }
+    }
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
 }
 
 /** Multipart upload with progress events (XHR — fetch cannot report upload progress). */

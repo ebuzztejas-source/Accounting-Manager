@@ -16,6 +16,7 @@ import { ErrorBanner } from '../../components/ErrorBanner';
 import { PageHeader } from '../../components/PageHeader';
 import { TableSkeleton } from '../../components/Skeleton';
 import { useToast } from '../../components/Toast';
+import { useCompanyImage } from '../../hooks/useCompanyImage';
 
 export function CompanySettingsPage() {
   const { companyId, can } = useAuth();
@@ -34,6 +35,8 @@ export function CompanySettingsPage() {
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [letterheadFile, setLetterheadFile] = useState<File | null>(null);
   const [uploadProgress, setUploadProgress] = useState<Partial<Record<CompanyImageKind, number>>>({});
+  const storedLogoUrl = useCompanyImage('logo');
+  const storedLetterheadUrl = useCompanyImage('letterhead');
 
   useEffect(() => {
     if (company) {
@@ -77,6 +80,7 @@ export function CompanySettingsPage() {
       setLetterheadFile(null);
       qc.invalidateQueries({ queryKey: [companyId, 'company'] });
       qc.invalidateQueries({ queryKey: ['companies'] });
+      qc.invalidateQueries({ queryKey: ['company-image'] });
       setLockConfirmOpen(false);
       pushToast({
         title: 'Company settings saved',
@@ -286,9 +290,9 @@ export function CompanySettingsPage() {
               <div>
                 <div className="text-xs font-medium text-[#0F172A] mb-1.5">Company Logo</div>
                 <div className="border border-dashed border-[#CBD5E1] rounded-[6px] p-4 bg-slate-50/70 flex flex-col items-center justify-center min-h-[120px]">
-                  {form.logoDataUrl ? (
+                  {form.logoDataUrl || storedLogoUrl ? (
                     <img
-                      src={form.logoDataUrl}
+                      src={form.logoDataUrl || storedLogoUrl || ''}
                       alt="Company logo preview"
                       className="max-h-16 object-contain mb-2"
                     />
@@ -318,9 +322,9 @@ export function CompanySettingsPage() {
               <div>
                 <div className="text-xs font-medium text-[#0F172A] mb-1.5">Letterhead Header Banner</div>
                 <div className="border border-dashed border-[#CBD5E1] rounded-[6px] p-4 bg-slate-50/70 flex flex-col items-center justify-center min-h-[120px]">
-                  {form.letterheadDataUrl ? (
+                  {form.letterheadDataUrl || storedLetterheadUrl ? (
                     <img
-                      src={form.letterheadDataUrl}
+                      src={form.letterheadDataUrl || storedLetterheadUrl || ''}
                       alt="Letterhead preview"
                       className="max-h-16 object-contain mb-2"
                     />

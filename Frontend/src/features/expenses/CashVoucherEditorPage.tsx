@@ -17,7 +17,7 @@ import { DatePicker } from '../../components/DatePicker';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { MoneyInput } from '../../components/MoneyInput';
 import { PageHeader } from '../../components/PageHeader';
-import { PrintLetterhead } from '../../components/PrintLetterhead';
+import { VoucherPrintSheet } from './VoucherPrintSheet';
 import { ProjectSitePicker } from '../../components/ProjectSitePicker';
 import { Skeleton } from '../../components/Skeleton';
 import { StatusChip } from '../../components/StatusChip';
@@ -217,8 +217,21 @@ export function CashVoucherEditorPage() {
   return (
     <div className="print-container">
       <UnsavedChangesGuard isDirty={dirty} />
-      <PrintLetterhead documentTitle={existing ? `PETTY CASH VOUCHER ${existing.number}` : 'PETTY CASH VOUCHER'} />
+      <VoucherPrintSheet
+        number={existing?.number ?? 'DRAFT'}
+        date={date}
+        payeeName={payeeName}
+        purpose={purpose}
+        amount={amount}
+        accountName={accountName}
+        projectName={projectName}
+        siteName={siteName}
+        preparedBy={existing?.preparedBy}
+        approvedBy={existing?.approvedBy}
+        notes={notes}
+      />
 
+      <div className="no-print">
       <PageHeader
         title={isNew ? 'New Cash Voucher' : `Cash Voucher ${existing?.number ?? ''}`}
         subtitle={existing ? `${existing.payeeName} · ${existing.projectName}` : 'Prepare a petty cash payment voucher'}
@@ -308,7 +321,9 @@ export function CashVoucherEditorPage() {
         }
       />
 
-      {formError ? <ErrorBanner error={formError} className="mb-4" /> : null}
+      </div>
+
+      {formError ? <div className="no-print"><ErrorBanner error={formError} className="mb-4" /></div> : null}
 
       <div className="card-surface p-4 mb-5 no-print">
         <Stepper
@@ -321,7 +336,7 @@ export function CashVoucherEditorPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="no-print grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 card-surface p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <DatePicker

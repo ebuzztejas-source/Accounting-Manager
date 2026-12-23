@@ -760,7 +760,7 @@ export const SEED_BACKUPS: BackupRun[] = Array.from({ length: 30 }, (_, idx) => 
     timestamp: d.toISOString(),
     type: idx % 10 === 0 ? 'manual' : 'automated',
     status,
-    sizeMb: (142.4 - idx * 0.4).toFixed(1),
+    sizeMb: `${(142.4 - idx * 0.4).toFixed(1)} MB`,
     durationSec: 18 + (idx % 7),
     checksum: `sha256:${(849201 + idx * 173).toString(16)}a9f2c`,
     notes: idx === 6 ? 'Completed with delayed secondary S3 sync (+4m)' : 'Verified PostgreSQL dump + receipts archive',

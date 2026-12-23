@@ -107,6 +107,8 @@ export interface Company {
   baseCurrency: string;
   defaultVatRate: string;
   periodLockDate: string | null;
+  logoKey?: string | null;
+  letterheadKey?: string | null;
   logoDataUrl?: string;
   letterheadDataUrl?: string;
   numbering: NumberingSettings;
@@ -159,7 +161,7 @@ export interface Project {
   expenses: Money;
   startDate: string;
   endDate: string;
-  status: 'active' | 'completed' | 'planning';
+  status: 'active' | 'completed' | 'planning' | 'on_hold' | 'cancelled';
   sites: Site[];
 }
 

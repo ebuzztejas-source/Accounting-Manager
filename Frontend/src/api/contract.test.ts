@@ -91,7 +91,7 @@ const project = z.object({
   expenses: money,
   startDate: isoDate,
   endDate: isoDate,
-  status: z.enum(['active', 'completed', 'planning']),
+  status: z.enum(['active', 'completed', 'planning', 'on_hold', 'cancelled']),
   sites: z.array(
     z.object({
       id: uuid,

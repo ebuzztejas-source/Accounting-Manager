@@ -34,7 +34,7 @@ export function BackupsPage() {
       qc.invalidateQueries({ queryKey: ['backups'] });
       pushToast({
         title: 'Backup completed',
-        message: `Snapshot ${created.checksum} saved (${created.sizeMb} MB).`,
+        message: `Snapshot ${created.checksum} saved (${created.sizeMb}).`,
         variant: 'success',
       });
     },
@@ -69,9 +69,9 @@ export function BackupsPage() {
     },
     {
       key: 'sizeMb',
-      header: 'Size (MB)',
+      header: 'Size',
       align: 'right',
-      render: (b) => <span className="tabular-nums text-sm">{b.sizeMb} MB</span>,
+      render: (b) => <span className="tabular-nums text-sm">{b.sizeMb}</span>,
     },
     {
       key: 'durationSec',
@@ -95,7 +95,7 @@ export function BackupsPage() {
     <div>
       <PageHeader
         title="Backups & Recovery"
-        subtitle="Encrypted daily snapshots of accounting ledgers, payroll runs, and EFD receipt attachments"
+        subtitle="On-demand snapshots of accounting ledgers, payroll runs, and EFD receipt attachments"
         secondaryActions={
           <button
             type="button"
@@ -147,12 +147,12 @@ export function BackupsPage() {
                 <StatusChip status={latest.status} />
               </div>
               <div className="text-xs text-[#64748B] mt-0.5 tabular-nums">
-                Completed {formatDateTime(latest.timestamp)} · {latest.sizeMb} MB · {latest.checksum}
+                Completed {formatDateTime(latest.timestamp)} · {latest.sizeMb} · {latest.checksum}
               </div>
             </div>
           </div>
           <div className="text-xs text-[#64748B]">
-            Retention: <span className="font-medium text-[#0F172A]">30 daily snapshots</span>
+            Backups run manually only — use <span className="font-medium text-[#0F172A]">Trigger Manual Backup</span> to create a snapshot
           </div>
         </div>
       )}

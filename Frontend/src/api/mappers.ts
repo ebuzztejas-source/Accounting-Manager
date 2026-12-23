@@ -77,9 +77,9 @@ export function projectViewToProject(v: BackendProjectView, sites: Site[] = []):
     budget: v.budgetAmount ?? '0.00',
     income: '0.00',
     expenses: '0.00',
-    startDate: v.startDate ?? '',
-    endDate: v.endDate ?? '',
-    status: v.status === 'on_hold' || v.status === 'cancelled' ? 'active' : (v.status as Project['status']),
+    startDate: (v.startDate ?? '').slice(0, 10),
+    endDate: (v.endDate ?? '').slice(0, 10),
+    status: v.status as Project['status'],
     sites,
   };
 }

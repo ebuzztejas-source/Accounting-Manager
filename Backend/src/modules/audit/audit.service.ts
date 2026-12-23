@@ -213,27 +213,6 @@ export async function runBackup(
   }
 }
 
-export async function runDueBackups(): Promise<number> {
-  const due = await query<{ id: string }>(
-    `SELECT c.id
-       FROM companies c
-      WHERE c.is_active = TRUE
-        AND NOT EXISTS (
-          SELECT 1 FROM backup_runs b
-           WHERE b.company_id = c.id AND b.status = 'success'
-             AND b.finished_at > now() - interval '24 hours'
-        )
-      ORDER BY c.id
-      LIMIT 50`,
-  );
-  let ran = 0;
-  for (const company of due.rows) {
-    const result = await runBackup(company.id, 'scheduled', 'Daily scheduled backup');
-    if (result.status === 'success') ran += 1;
-  }
-  return ran;
-}
-
 // ---------------- Backup report (token guarded, not company scoped) ----------------
 
 function tokenMatches(provided: string, expected: string): boolean {

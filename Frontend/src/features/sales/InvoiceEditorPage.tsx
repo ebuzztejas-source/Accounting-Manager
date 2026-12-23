@@ -17,7 +17,7 @@ import { DatePicker } from '../../components/DatePicker';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { createEmptyLineItem, LineItemsEditor } from '../../components/LineItemsEditor';
 import { PageHeader } from '../../components/PageHeader';
-import { PrintLetterhead } from '../../components/PrintLetterhead';
+import { InvoicePrintSheet } from './InvoicePrintSheet';
 import { ProjectSitePicker } from '../../components/ProjectSitePicker';
 import { ReasonDialog } from '../../components/ReasonDialog';
 import { Skeleton } from '../../components/Skeleton';
@@ -199,8 +199,26 @@ export function InvoiceEditorPage() {
   return (
     <div className="print-container">
       <UnsavedChangesGuard isDirty={dirty} />
-      <PrintLetterhead documentTitle={existing ? `TAX INVOICE ${existing.number}` : 'TAX INVOICE'} />
+      <InvoicePrintSheet
+        number={existing?.number ?? 'DRAFT'}
+        issueDate={issueDate}
+        dueDate={dueDate}
+        currency={currency}
+        clientId={clientId}
+        clientName={clientName}
+        projectName={projectName}
+        siteName={siteName}
+        lineItems={lineItems}
+        subtotal={subtotal}
+        vatTotal={vatTotal}
+        total={total}
+        paidAmount={paidAmount}
+        balanceDue={balanceDue}
+        notes={notes}
+        terms={terms}
+      />
 
+      <div className="no-print">
       <PageHeader
         title={isNew ? 'New Invoice' : `Invoice ${existing?.number ?? ''}`}
         subtitle={existing ? `${existing.clientName} · ${existing.projectName}` : 'Issue a construction tax invoice with 18% VAT'}
@@ -290,9 +308,11 @@ export function InvoiceEditorPage() {
         }
       />
 
-      {formError ? <ErrorBanner error={formError} className="mb-4" /> : null}
+      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-5">
+      {formError ? <div className="no-print"><ErrorBanner error={formError} className="mb-4" /></div> : null}
+
+      <div className="no-print grid grid-cols-1 lg:grid-cols-4 gap-5">
         <div className="lg:col-span-3 space-y-5">
           <div className="card-surface p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="sm:col-span-2 lg:col-span-1">

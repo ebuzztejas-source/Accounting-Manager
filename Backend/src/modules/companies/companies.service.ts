@@ -367,6 +367,34 @@ export function uploadCompanyLetterhead(companyId: string, file: UploadedFile | 
   return storeCompanyFile(companyId, 'letterhead', file);
 }
 
+export interface CompanyImage {
+  body: Buffer;
+  mime: string;
+}
+
+export async function getCompanyImage(
+  companyId: string,
+  kind: 'logo' | 'letterhead',
+): Promise<CompanyImage | null> {
+  requireUuid(companyId);
+  const column = kind === 'logo' ? 'logo_key' : 'letterhead_key';
+  const result = await query<{ key: string | null }>(
+    `SELECT ${column} AS key FROM companies WHERE id = $1 AND is_active = TRUE`,
+    [companyId],
+  );
+  const key = result.rows[0]?.key;
+  if (!key) return null;
+  try {
+    const storage = getStorage();
+    const head = await storage.head(key);
+    const mime = head.mime ?? 'application/octet-stream';
+    if (!mime.startsWith('image/')) return null;
+    return { body: await storage.get(key), mime };
+  } catch {
+    return null;
+  }
+}
+
 async function loadSettings(companyId: string, executor?: Queryable): Promise<CompanySettings> {
   requireUuid(companyId);
   const cached = settingsCache.get(companyId, 'settings');

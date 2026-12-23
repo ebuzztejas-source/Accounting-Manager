@@ -7,6 +7,7 @@ import type { RequestMetadata } from '../auth/auth.types.js';
 import {
   createCompany,
   getCompany,
+  getCompanyImage,
   getSettings,
   listMyCompanies,
   patchCompany,
@@ -130,6 +131,15 @@ export const uploadLogoController = asyncHandler(async (req, res) => {
 export const uploadLetterheadController = asyncHandler(async (req, res) => {
   const company = await uploadCompanyLetterhead(req.params.id ?? '', uploadedFile(req));
   res.json({ data: company, meta: {} });
+});
+
+export const getCompanyImageController = asyncHandler(async (req, res) => {
+  const kind = req.params.kind === 'letterhead' ? 'letterhead' : 'logo';
+  const image = await getCompanyImage(req.params.id ?? '', kind);
+  if (!image) {
+    throw new AppError('NOT_FOUND', 'The company image was not found.', { layer: 'repository/SQL' });
+  }
+  res.type(image.mime).send(image.body);
 });
 
 export const getSettingsController = asyncHandler(async (req, res) => {
