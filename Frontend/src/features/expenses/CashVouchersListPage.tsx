@@ -105,7 +105,7 @@ export function CashVouchersListPage() {
           <option value="draft">Draft</option>
           <option value="approved">Approved</option>
           <option value="paid">Paid</option>
-          <option value="void">Void</option>
+          <option value="void">Cancelled</option>
         </select>
       </FilterBar>
 

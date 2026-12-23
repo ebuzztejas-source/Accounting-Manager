@@ -183,7 +183,7 @@ export function BillEditorPage() {
       await voidBill(existing.id, reason);
       await qc.invalidateQueries({ queryKey: ['bill', existing.id] });
       await qc.invalidateQueries({ queryKey: ['bills'] });
-      pushToast({ title: 'Bill voided', message: existing.number, variant: 'info' });
+      pushToast({ title: 'Bill cancelled', message: existing.number, variant: 'info' });
       setVoidOpen(false);
     } catch (err) {
       setFormError(err);
@@ -277,7 +277,7 @@ export function BillEditorPage() {
                 onClick={() => setVoidOpen(true)}
                 className="h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
               >
-                Void
+                Cancel
               </button>
             )}
             {!isLocked && can('create_document') && (
@@ -523,8 +523,8 @@ export function BillEditorPage() {
 
       <ReasonDialog
         open={voidOpen}
-        title="Void supplier bill"
-        description="Voiding removes this bill from supplier payables."
+        title="Cancel supplier bill"
+        description="Cancelling removes this bill from supplier payables."
         loading={saving}
         onConfirm={handleVoid}
         onCancel={() => setVoidOpen(false)}

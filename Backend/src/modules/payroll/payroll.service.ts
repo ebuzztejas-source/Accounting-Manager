@@ -856,7 +856,7 @@ export async function voidRun(
     async (client) => {
       const run = await getRunRow(companyId, runId, client, true);
       if (run.status === 'paid' || run.status === 'void') {
-        throw new AppError('CONFLICT', 'A paid or void payroll run cannot be voided.', {
+        throw new AppError('CONFLICT', 'A paid or cancelled payroll run cannot be cancelled.', {
           details: { status: run.status },
           layer: 'service',
         });
@@ -864,7 +864,7 @@ export async function voidRun(
       if (run.journalEntryId) {
         await reverseJournal(client, run.journalEntryId, {
           date: run.payDate,
-          reason: reason ?? `Payroll run ${run.number} voided`,
+          reason: reason ?? `Payroll run ${run.number} cancelled`,
           userId: metadata.actorUserId,
         });
       }

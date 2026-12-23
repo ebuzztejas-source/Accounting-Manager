@@ -130,7 +130,7 @@ export function QuotationsListPage() {
           <option value="all">All statuses</option>
           <option value="draft">Draft</option>
           <option value="posted">Posted</option>
-          <option value="void">Void</option>
+          <option value="void">Cancelled</option>
         </select>
       </FilterBar>
 

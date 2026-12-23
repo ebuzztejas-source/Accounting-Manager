@@ -285,7 +285,7 @@ export async function voidQuotation(id: string, reason: string): Promise<Quotati
       if (!q) throwNotFound('Quotation', id, requestId);
       q.status = 'void';
       q.voidReason = reason;
-      q.timeline.push({ id: `tl-v-${Date.now()}`, label: 'Voided', timestamp: new Date().toISOString(), actor: 'Current User', detail: reason });
+      q.timeline.push({ id: `tl-v-${Date.now()}`, label: 'Cancelled', timestamp: new Date().toISOString(), actor: 'Current User', detail: reason });
       return { data: { ...q } };
     },
   });
@@ -472,7 +472,7 @@ export async function voidInvoice(id: string, reason: string): Promise<Invoice> 
       inv.status = 'void';
       inv.balanceDue = '0.00';
       inv.voidReason = reason;
-      inv.timeline.push({ id: `tl-v-${Date.now()}`, label: 'Voided', timestamp: new Date().toISOString(), actor: 'Current User', detail: reason });
+      inv.timeline.push({ id: `tl-v-${Date.now()}`, label: 'Cancelled', timestamp: new Date().toISOString(), actor: 'Current User', detail: reason });
       appendAuditLog({
         companyId: inv.companyId,
         userId: 'usr-1',
@@ -481,7 +481,7 @@ export async function voidInvoice(id: string, reason: string): Promise<Invoice> 
         recordId: inv.id,
         recordLabel: inv.number,
         action: 'void',
-        summary: `Voided invoice ${inv.number}: ${reason}`,
+        summary: `Cancelled invoice ${inv.number}: ${reason}`,
         changes: [{ field: 'status', before: 'posted', after: 'void' }],
       });
       return { data: { ...inv } };

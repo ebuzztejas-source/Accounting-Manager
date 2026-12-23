@@ -179,7 +179,7 @@ export function CashVoucherEditorPage() {
       await qc.invalidateQueries({ queryKey: ['cash-voucher', existing.id] });
       await qc.invalidateQueries({ queryKey: ['cash-vouchers'] });
       pushToast({
-        title: `Voucher ${status}`,
+        title: `Voucher ${status === 'void' ? 'cancelled' : status}`,
         message: existing.number,
         variant: status === 'void' ? 'info' : 'success',
       });
@@ -280,7 +280,7 @@ export function CashVoucherEditorPage() {
                 onClick={() => setConfirmVoidOpen(true)}
                 className="h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
               >
-                Void
+                Cancel
               </button>
             )}
             {existing && existing.status === 'draft' && can('approve_voucher') && (
@@ -509,9 +509,9 @@ export function CashVoucherEditorPage() {
 
       <ConfirmDialog
         open={confirmVoidOpen}
-        title="Void approved cash voucher?"
-        description="Voiding marks this voucher void so it can no longer be disbursed."
-        confirmLabel="Void Voucher"
+        title="Cancel approved cash voucher?"
+        description="Cancelling marks this voucher cancelled so it can no longer be disbursed."
+        confirmLabel="Cancel Voucher"
         tone="danger"
         loading={saving}
         onConfirm={() => handleTransition('void')}

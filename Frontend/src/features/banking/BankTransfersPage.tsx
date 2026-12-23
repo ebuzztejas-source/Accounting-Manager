@@ -124,7 +124,7 @@ export function BankTransfersPage() {
       await qc.invalidateQueries({ queryKey: ['bank-transfers'] });
       await qc.invalidateQueries({ queryKey: ['bank-accounts'] });
       await qc.invalidateQueries({ queryKey: ['journal-entries'] });
-      pushToast({ title: 'Transfer voided', message: voidTarget.number, variant: 'info' });
+      pushToast({ title: 'Transfer cancelled', message: voidTarget.number, variant: 'info' });
       setVoidTarget(null);
     } catch (err) {
       setFormError(err);
@@ -250,7 +250,7 @@ export function BankTransfersPage() {
               onClick={() => setVoidTarget(r)}
               className="text-xs font-medium text-[#B91C1C] hover:underline"
             >
-              Void
+              Cancel
             </button>
           ) : null
         }
@@ -273,8 +273,8 @@ export function BankTransfersPage() {
 
       <ReasonDialog
         open={Boolean(voidTarget)}
-        title={`Void transfer ${voidTarget?.number ?? ''}`}
-        description="Voiding reverses the ledger transfer between both accounts."
+        title={`Cancel transfer ${voidTarget?.number ?? ''}`}
+        description="Cancelling reverses the ledger transfer between both accounts."
         loading={saving}
         onConfirm={handleVoid}
         onCancel={() => setVoidTarget(null)}

@@ -620,7 +620,7 @@ export async function voidBill(
   requireUuid(id, 'id');
   const reason = optionalText(body.reason, 'reason', 500);
   if (!reason) {
-    throw new AppError('VALIDATION_ERROR', 'A void reason is required.', {
+    throw new AppError('VALIDATION_ERROR', 'A cancellation reason is required.', {
       layer: 'route/validation',
     });
   }
@@ -646,7 +646,7 @@ export async function voidBill(
         throw new AppError('NOT_FOUND', 'The bill was not found.', { layer: 'repository/SQL' });
       }
       if (!['posted', 'partially_paid', 'paid'].includes(bill.status)) {
-        throw new AppError('CONFLICT', 'Only posted bills can be voided.', {
+        throw new AppError('CONFLICT', 'Only posted bills can be cancelled.', {
           details: { status: bill.status },
           layer: 'service',
         });
@@ -660,7 +660,7 @@ export async function voidBill(
         client,
       );
       if (payments.rows[0]) {
-        throw new AppError('CONFLICT', 'Void or unallocate the payments before voiding this bill.', {
+        throw new AppError('CONFLICT', 'Cancel or unallocate the payments before cancelling this bill.', {
           details: { paymentId: payments.rows[0].id },
           layer: 'service',
         });

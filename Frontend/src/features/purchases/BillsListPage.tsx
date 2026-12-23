@@ -151,7 +151,7 @@ export function BillsListPage() {
           <option value="partially_paid">Partially paid</option>
           <option value="paid">Paid</option>
           <option value="overdue">Overdue</option>
-          <option value="void">Void</option>
+          <option value="void">Cancelled</option>
         </select>
       </FilterBar>
 

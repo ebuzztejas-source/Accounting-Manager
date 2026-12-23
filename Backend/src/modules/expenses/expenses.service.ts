@@ -648,7 +648,7 @@ export async function voidExpense(
   requireUuid(id, 'id');
   const reason = optionalText(body.reason, 'reason', 500);
   if (!reason) {
-    throw new AppError('VALIDATION_ERROR', 'A void reason is required.', {
+    throw new AppError('VALIDATION_ERROR', 'A cancellation reason is required.', {
       layer: 'route/validation',
     });
   }
@@ -674,7 +674,7 @@ export async function voidExpense(
         throw new AppError('NOT_FOUND', 'The expense was not found.', { layer: 'repository/SQL' });
       }
       if (!['draft', 'posted'].includes(expense.status)) {
-        throw new AppError('CONFLICT', 'Only draft or posted expenses can be voided.', {
+        throw new AppError('CONFLICT', 'Only draft or posted expenses can be cancelled.', {
           details: { status: expense.status },
           layer: 'service',
         });

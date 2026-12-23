@@ -19,7 +19,7 @@ export function ReasonDialog({
   description,
   label = 'Reason',
   placeholder = 'Enter reason for audit trail...',
-  confirmLabel = 'Confirm Void',
+  confirmLabel = 'Confirm Cancel',
   loading,
   onConfirm,
   onCancel,
@@ -100,7 +100,7 @@ export function ReasonDialog({
             onClick={submit}
             className="px-3.5 py-2 text-sm font-medium text-white bg-[#B91C1C] hover:bg-red-800 rounded-[6px] disabled:opacity-60"
           >
-            {loading ? 'Voiding...' : confirmLabel}
+            {loading ? 'Cancelling...' : confirmLabel}
           </button>
         </div>
       </div>

@@ -44,7 +44,7 @@ export function PaymentsMadeListPage() {
       await qc.invalidateQueries({ queryKey: ['payments-made'] });
       await qc.invalidateQueries({ queryKey: ['bills'] });
       await qc.invalidateQueries({ queryKey: ['dashboard'] });
-      pushToast({ title: 'Payment voided', message: voidTarget.number, variant: 'info' });
+      pushToast({ title: 'Payment cancelled', message: voidTarget.number, variant: 'info' });
       setVoidTarget(null);
     } catch (err) {
       setActionError(err);
@@ -129,7 +129,7 @@ export function PaymentsMadeListPage() {
               onClick={() => setVoidTarget(r)}
               className="text-xs font-medium text-[#B91C1C] hover:underline"
             >
-              Void
+              Cancel
             </button>
           ) : null
         }
@@ -144,8 +144,8 @@ export function PaymentsMadeListPage() {
 
       <ReasonDialog
         open={Boolean(voidTarget)}
-        title={`Void payment ${voidTarget?.number ?? ''}`}
-        description="Voiding reverses the ledger entry and restores open balance on the allocated supplier bills."
+        title={`Cancel payment ${voidTarget?.number ?? ''}`}
+        description="Cancelling reverses the ledger entry and restores open balance on the allocated supplier bills."
         loading={voiding}
         onConfirm={handleVoid}
         onCancel={() => setVoidTarget(null)}

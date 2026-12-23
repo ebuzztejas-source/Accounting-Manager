@@ -166,7 +166,7 @@ export function InvoiceEditorPage() {
       await voidInvoice(existing.id, reason);
       await qc.invalidateQueries({ queryKey: ['invoice', existing.id] });
       await qc.invalidateQueries({ queryKey: ['invoices'] });
-      pushToast({ title: 'Invoice voided', message: existing.number, variant: 'info' });
+      pushToast({ title: 'Invoice cancelled', message: existing.number, variant: 'info' });
       setVoidOpen(false);
     } catch (err) {
       setFormError(err);
@@ -279,7 +279,7 @@ export function InvoiceEditorPage() {
                 onClick={() => setVoidOpen(true)}
                 className="h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
               >
-                Void
+                Cancel
               </button>
             )}
             {!isLocked && can('create_document') && (
@@ -481,8 +481,8 @@ export function InvoiceEditorPage() {
 
       <ReasonDialog
         open={voidOpen}
-        title="Void invoice"
-        description="Voiding reverses this invoice balance from client receivables."
+        title="Cancel invoice"
+        description="Cancelling reverses this invoice balance from client receivables."
         loading={saving}
         onConfirm={handleVoid}
         onCancel={() => setVoidOpen(false)}

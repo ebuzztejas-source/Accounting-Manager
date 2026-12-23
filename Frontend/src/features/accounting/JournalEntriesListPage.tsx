@@ -94,7 +94,7 @@ export function JournalEntriesListPage() {
           <option value="all">All statuses</option>
           <option value="draft">Draft</option>
           <option value="posted">Posted</option>
-          <option value="void">Void / Reversed</option>
+          <option value="void">Cancelled / Reversed</option>
         </select>
       </FilterBar>
 

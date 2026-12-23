@@ -183,7 +183,7 @@ export function ExpenseEditorPage() {
       await transitionExpenseStatus(existing.id, status, reason);
       await qc.invalidateQueries({ queryKey: ['expense', existing.id] });
       await qc.invalidateQueries({ queryKey: ['expenses'] });
-      pushToast({ title: `Expense ${status}`, message: existing.number, variant: status === 'void' ? 'info' : 'success' });
+      pushToast({ title: `Expense ${status === 'void' ? 'cancelled' : status}`, message: existing.number, variant: status === 'void' ? 'info' : 'success' });
       setConfirmApprove(false);
       setVoidOpen(false);
     } catch (err) {
@@ -254,7 +254,7 @@ export function ExpenseEditorPage() {
                 onClick={() => setVoidOpen(true)}
                 className="h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
               >
-                Void
+                Cancel
               </button>
             )}
             {existing && existing.status === 'draft' && can('approve_voucher') && (
@@ -540,8 +540,8 @@ export function ExpenseEditorPage() {
 
       <ReasonDialog
         open={voidOpen}
-        title="Void expense"
-        description="Voiding reverses any posted accounting entries for this expense."
+        title="Cancel expense"
+        description="Cancelling reverses any posted accounting entries for this expense."
         loading={saving}
         onConfirm={(reason) => handleTransition('void', reason)}
         onCancel={() => setVoidOpen(false)}

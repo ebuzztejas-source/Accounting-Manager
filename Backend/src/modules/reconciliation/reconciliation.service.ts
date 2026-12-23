@@ -505,7 +505,7 @@ async function assertJournalLineEligible(
     });
   }
   if (row.status !== 'posted') {
-    throw new AppError('CONFLICT', 'The journal line belongs to a voided entry.', {
+    throw new AppError('CONFLICT', 'The journal line belongs to a cancelled entry.', {
       layer: 'service',
     });
   }

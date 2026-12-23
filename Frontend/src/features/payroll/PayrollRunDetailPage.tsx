@@ -156,7 +156,7 @@ export function PayrollRunDetailPage() {
       await qc.invalidateQueries({ queryKey: ['payroll-run', id] });
       await qc.invalidateQueries({ queryKey: ['payroll-runs'] });
       setVoidOpen(false);
-      pushToast({ title: 'Payroll run voided', message: run.number, variant: 'info' });
+      pushToast({ title: 'Payroll run cancelled', message: run.number, variant: 'info' });
     } catch (err) {
       setActionError(err);
     } finally {
@@ -203,7 +203,7 @@ export function PayrollRunDetailPage() {
                 onClick={() => setVoidOpen(true)}
                 className="h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
               >
-                Void
+                Cancel
               </button>
             )}
             {run.status === 'approved' && can('mark_payroll_paid') && (
@@ -408,8 +408,8 @@ export function PayrollRunDetailPage() {
 
       <ReasonDialog
         open={voidOpen}
-        title="Void payroll run"
-        description="Voiding cancels this approved payroll run and reverses its accrual entry."
+        title="Cancel payroll run"
+        description="Cancelling this payroll run reverses its accrual entry."
         loading={busy}
         onConfirm={handleVoid}
         onCancel={() => setVoidOpen(false)}

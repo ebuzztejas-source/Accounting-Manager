@@ -29,7 +29,7 @@ const STATUS_STYLES: Record<string, { label: string; classes: string }> = {
   partially_paid: { label: 'Partially paid', classes: 'bg-[#FEF3C7] text-[#B45309] border-amber-200' },
   paid: { label: 'Paid', classes: 'bg-[#DCFCE7] text-[#15803D] border-green-200' },
   overdue: { label: 'Overdue', classes: 'bg-[#FEE2E2] text-[#B91C1C] border-red-200' },
-  void: { label: 'Void', classes: 'bg-slate-100 text-slate-500 border-slate-200 line-through' },
+  void: { label: 'Cancelled', classes: 'bg-slate-100 text-slate-500 border-slate-200 line-through' },
   approved: { label: 'Approved', classes: 'bg-[#DBEAFE] text-[#1D4ED8] border-blue-200' },
   reversed: { label: 'Reversed', classes: 'bg-slate-100 text-slate-600 border-slate-200 line-through' },
   queued: { label: 'Queued', classes: 'bg-slate-100 text-slate-700 border-slate-200' },

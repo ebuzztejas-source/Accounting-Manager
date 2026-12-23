@@ -423,7 +423,7 @@ export async function voidPayment(
   requireUuid(id, 'id');
   const reason = optionalText(body.reason, 'reason', 500);
   if (!reason) {
-    throw new AppError('VALIDATION_ERROR', 'A void reason is required.', {
+    throw new AppError('VALIDATION_ERROR', 'A cancellation reason is required.', {
       layer: 'route/validation',
     });
   }
@@ -449,7 +449,7 @@ export async function voidPayment(
         throw new AppError('NOT_FOUND', 'The payment was not found.', { layer: 'repository/SQL' });
       }
       if (payment.status !== 'posted') {
-        throw new AppError('CONFLICT', 'Only posted payments can be voided.', {
+        throw new AppError('CONFLICT', 'Only posted payments can be cancelled.', {
           details: { status: payment.status },
           layer: 'service',
         });

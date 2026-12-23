@@ -248,7 +248,7 @@ export async function voidBill(id: string, reason: string): Promise<Bill> {
       b.status = 'void';
       b.balanceDue = '0.00';
       b.voidReason = reason;
-      b.timeline.push({ id: `tl-v-${Date.now()}`, label: 'Voided', timestamp: new Date().toISOString(), actor: 'Current User', detail: reason });
+      b.timeline.push({ id: `tl-v-${Date.now()}`, label: 'Cancelled', timestamp: new Date().toISOString(), actor: 'Current User', detail: reason });
       appendAuditLog({
         companyId: b.companyId,
         userId: 'usr-1',
@@ -257,7 +257,7 @@ export async function voidBill(id: string, reason: string): Promise<Bill> {
         recordId: b.id,
         recordLabel: b.number,
         action: 'void',
-        summary: `Voided bill ${b.number}: ${reason}`,
+        summary: `Cancelled bill ${b.number}: ${reason}`,
         changes: [{ field: 'status', before: 'posted', after: 'void' }],
       });
       return { data: { ...b } };

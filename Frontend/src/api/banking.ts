@@ -158,7 +158,7 @@ export async function voidBankTransfer(id: string, reason: string): Promise<Bank
       const trf = mockDb.bankTransfers.find((t) => t.id === id);
       if (!trf) throwNotFound('BankTransfer', id, requestId);
       if (trf.status === 'void') {
-        throwValidationError('Bank transfer is already void.', requestId);
+        throwValidationError('Bank transfer is already cancelled.', requestId);
       }
       const fromAcc = mockDb.bankAccounts.find((b) => b.id === trf.fromAccountId);
       const toAcc = mockDb.bankAccounts.find((b) => b.id === trf.toAccountId);

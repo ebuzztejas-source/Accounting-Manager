@@ -626,7 +626,7 @@ export async function voidTransfer(
   metadata: RequestMetadata & { actorUserId: string },
 ): Promise<TransferView> {
   requireUuid(id, 'id');
-  const reason = optionalText(body.reason, 'reason', 500) ?? 'Bank transfer voided';
+  const reason = optionalText(body.reason, 'reason', 500) ?? 'Bank transfer cancelled';
   const reversalDate =
     body.date === undefined || body.date === null || body.date === ''
       ? new Date().toISOString().slice(0, 10)

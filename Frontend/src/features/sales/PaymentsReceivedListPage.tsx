@@ -43,7 +43,7 @@ export function PaymentsReceivedListPage() {
       await qc.invalidateQueries({ queryKey: ['payments-received'] });
       await qc.invalidateQueries({ queryKey: ['invoices'] });
       await qc.invalidateQueries({ queryKey: ['dashboard'] });
-      pushToast({ title: 'Receipt voided', message: voidTarget.number, variant: 'info' });
+      pushToast({ title: 'Receipt cancelled', message: voidTarget.number, variant: 'info' });
       setVoidTarget(null);
     } catch (err) {
       setActionError(err);
@@ -128,7 +128,7 @@ export function PaymentsReceivedListPage() {
               onClick={() => setVoidTarget(r)}
               className="text-xs font-medium text-[#B91C1C] hover:underline"
             >
-              Void
+              Cancel
             </button>
           ) : null
         }
@@ -143,8 +143,8 @@ export function PaymentsReceivedListPage() {
 
       <ReasonDialog
         open={Boolean(voidTarget)}
-        title={`Void receipt ${voidTarget?.number ?? ''}`}
-        description="Voiding reverses the ledger entry and restores open balance on the allocated invoices."
+        title={`Cancel receipt ${voidTarget?.number ?? ''}`}
+        description="Cancelling reverses the ledger entry and restores open balance on the allocated invoices."
         loading={voiding}
         onConfirm={handleVoid}
         onCancel={() => setVoidTarget(null)}

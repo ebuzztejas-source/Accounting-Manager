@@ -226,7 +226,7 @@ export async function transitionExpenseStatus(
   const res = await apiRequest<Expense>({
     method: 'POST',
     url: `/api/v1/expenses/${id}/${nextStatus === 'void' ? 'void' : 'post'}`,
-    body: nextStatus === 'void' ? { reason: reason || 'Voided' } : undefined,
+    body: nextStatus === 'void' ? { reason: reason || 'Cancelled' } : undefined,
     mapResponse: (data) => expenseViewToExpense(data as BackendExpenseView),
     mockHandler: async ({ role, requestId }) => {
       await mockDelay();

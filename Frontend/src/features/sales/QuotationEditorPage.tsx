@@ -197,7 +197,7 @@ export function QuotationEditorPage() {
       await voidQuotation(existing.id, reason);
       await qc.invalidateQueries({ queryKey: ['quotation', existing.id] });
       await qc.invalidateQueries({ queryKey: ['quotations'] });
-      pushToast({ title: 'Quotation voided', message: existing.number, variant: 'info' });
+      pushToast({ title: 'Quotation cancelled', message: existing.number, variant: 'info' });
       setVoidOpen(false);
     } catch (err) {
       setFormError(err);
@@ -280,7 +280,7 @@ export function QuotationEditorPage() {
                 onClick={() => setVoidOpen(true)}
                 className="h-9 px-3 text-sm font-medium text-[#B91C1C] bg-white border border-red-200 hover:bg-red-50 rounded-[6px]"
               >
-                Void
+                Cancel
               </button>
             )}
             {!isLocked && can('create_document') && (
@@ -473,8 +473,8 @@ export function QuotationEditorPage() {
 
       <ReasonDialog
         open={voidOpen}
-        title="Void quotation"
-        description="Voiding marks this quotation invalid and records an audit trail entry."
+        title="Cancel quotation"
+        description="Cancelling marks this quotation invalid and records an audit trail entry."
         loading={saving}
         onConfirm={handleVoid}
         onCancel={() => setVoidOpen(false)}
