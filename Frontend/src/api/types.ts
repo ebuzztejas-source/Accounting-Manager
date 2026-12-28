@@ -185,6 +185,8 @@ export interface AttachmentItem {
   sizeBytes: number;
   uploadedAt: string;
   previewUrl: string;
+  /** Slot/category tag stored server-side (e.g. 'invoice', 'efd'). */
+  category?: string | null;
   /** Local File for a not-yet-uploaded attachment (real backend only). */
   file?: File;
 }
@@ -381,7 +383,15 @@ export interface ReceiptLibraryItem {
   mimeType: string;
   previewUrl: string;
   uploadedAt: string;
-  documentType: 'bill' | 'expense' | 'cash_voucher';
+  documentType:
+    | 'bill'
+    | 'expense'
+    | 'cash_voucher'
+    | 'payment'
+    | 'bank_transfer'
+    | 'payroll_run'
+    | 'cash_requirement'
+    | 'salary_advance';
   documentId: string;
   documentNumber: string;
   supplierName: string;
@@ -405,6 +415,7 @@ export interface Account {
   balance: Money;
   active: boolean;
   system?: boolean;
+  systemKey?: string | null;
 }
 
 export interface JournalLine {

@@ -50,20 +50,26 @@ const from = `FROM cash_requirements r
 
 export async function listRequirements(
   companyId: string,
-  options: { status?: string | undefined; q?: string | undefined; limit?: number } = {},
+  options: {
+    status?: string | undefined;
+    q?: string | undefined;
+    limit?: number;
+    year?: number | undefined;
+  } = {},
 ): Promise<CashRequirementView[]> {
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
   const result = await query<CashRequirementView>(
     `SELECT ${columns} ${from}
       WHERE r.company_id = $1
         AND ($2::text IS NULL OR r.status = $2)
-        AND ($3::text IS NULL OR r.requirement_no ILIKE '%' || $3 || '%'
-             OR r.purpose ILIKE '%' || $3 || '%'
-             OR r.requester_name ILIKE '%' || $3 || '%'
-             OR r.requester_phone ILIKE '%' || $3 || '%')
+        AND ($3::int IS NULL OR EXTRACT(YEAR FROM r.created_at) = $3)
+        AND ($4::text IS NULL OR r.requirement_no ILIKE '%' || $4 || '%'
+             OR r.purpose ILIKE '%' || $4 || '%'
+             OR r.requester_name ILIKE '%' || $4 || '%'
+             OR r.requester_phone ILIKE '%' || $4 || '%')
       ORDER BY r.created_at DESC
-      LIMIT $4`,
-    [companyId, options.status ?? null, options.q ?? null, limit],
+      LIMIT $5`,
+    [companyId, options.status ?? null, options.year ?? null, options.q ?? null, limit],
   );
   return result.rows;
 }

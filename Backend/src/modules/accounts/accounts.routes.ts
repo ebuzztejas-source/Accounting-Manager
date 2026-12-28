@@ -3,6 +3,7 @@ import { authenticate, requireCompany, requirePermission } from '../../auth.js';
 import type { Queryable } from '../../db.js';
 import {
   accountBalanceController,
+  accountContactBalancesController,
   createAccountController,
   deleteAccountController,
   listAccountsController,
@@ -45,6 +46,13 @@ export function createAccountsRouter(executor?: Queryable): express.Router {
     requireCompany(executor),
     requirePermission('view_data'),
     accountBalanceController,
+  );
+  router.get(
+    '/accounts/:id/contact-balances',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('view_data'),
+    accountContactBalancesController,
   );
   return router;
 }

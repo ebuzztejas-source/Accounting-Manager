@@ -5,6 +5,7 @@ import { requestStorage } from '../../requestContext.js';
 import type { RequestMetadata } from '../auth/auth.types.js';
 import {
   accountBalance,
+  accountContactBalances,
   createAccount,
   deleteAccount,
   listAccounts,
@@ -77,4 +78,9 @@ export const accountBalanceController = asyncHandler(async (req, res) => {
     req.query.asOf,
   );
   res.json({ data: balance, meta: {} });
+});
+
+export const accountContactBalancesController = asyncHandler(async (req, res) => {
+  const balances = await accountContactBalances(companyId(req), req.params.id ?? '');
+  res.json({ data: balances, meta: {} });
 });

@@ -54,9 +54,21 @@ const paymentColumns = `p.id, p.company_id AS "companyId", p.number, p.direction
 
 const methods = new Set(['cash', 'bank', 'mobile_money', 'cheque']);
 
+function parseYearParam(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  const y = Number(value);
+  if (!Number.isInteger(y) || y < 2000 || y > 2100) {
+    throw new AppError('VALIDATION_ERROR', 'year must be a valid year.', {
+      layer: 'route/validation',
+    });
+  }
+  return y;
+}
+
 export async function listPayments(
   companyId: string,
   direction: unknown,
+  yearInput?: unknown,
 ): Promise<PaymentView[]> {
   const dir = direction === undefined || direction === '' ? 'received' : direction;
   if (dir !== 'received' && dir !== 'paid') {
@@ -64,15 +76,17 @@ export async function listPayments(
       layer: 'route/validation',
     });
   }
+  const year = parseYearParam(yearInput);
   const payments = await query<PaymentView>(
     `SELECT ${paymentColumns}
        FROM payments p
        JOIN contacts c ON c.id = p.contact_id
        JOIN accounts a ON a.id = p.account_id
       WHERE p.company_id = $1 AND p.direction = $2
+        ${year ? 'AND EXTRACT(YEAR FROM p.payment_date) = $3' : ''}
       ORDER BY p.payment_date DESC, p.created_at DESC, p.id DESC
       LIMIT 500`,
-    [companyId, dir],
+    year ? [companyId, dir, year] : [companyId, dir],
   );
   if (payments.rows.length === 0) return payments.rows;
   const allocations = await query<{

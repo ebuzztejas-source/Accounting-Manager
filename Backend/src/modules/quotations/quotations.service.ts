@@ -85,7 +85,7 @@ const quotationStatuses = new Set([
 ]);
 
 export function parseQuotationQuery(input: Record<string, unknown>) {
-  const filters: { status?: string; q?: string } = {};
+  const filters: { status?: string; q?: string; year?: number } = {};
   if (input.status !== undefined) {
     if (typeof input.status !== 'string' || !quotationStatuses.has(input.status)) {
       throw new AppError('VALIDATION_ERROR', 'status must be a valid quotation status.', {
@@ -103,6 +103,15 @@ export function parseQuotationQuery(input: Record<string, unknown>) {
     const q = input.q.trim();
     if (q) filters.q = q;
   }
+  if (input.year !== undefined && input.year !== '' && input.year !== null) {
+    const year = Number(input.year);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      throw new AppError('VALIDATION_ERROR', 'year must be a valid year.', {
+        layer: 'route/validation',
+      });
+    }
+    filters.year = year;
+  }
   const limit = input.limit === undefined ? 100 : Number(input.limit);
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
     throw new AppError('VALIDATION_ERROR', 'limit must be an integer from 1 to 500.', {
@@ -114,7 +123,7 @@ export function parseQuotationQuery(input: Record<string, unknown>) {
 
 export async function listQuotations(
   companyId: string,
-  filters: { status?: string; q?: string },
+  filters: { status?: string; q?: string; year?: number },
   limit: number,
 ): Promise<QuotationView[]> {
   const conditions = ['q.company_id = $1'];
@@ -122,6 +131,10 @@ export async function listQuotations(
   if (filters.status) {
     values.push(filters.status);
     conditions.push(`q.status = $${values.length}`);
+  }
+  if (filters.year) {
+    values.push(filters.year);
+    conditions.push(`EXTRACT(YEAR FROM q.issue_date) = $${values.length}`);
   }
   if (filters.q) {
     values.push(`%${filters.q}%`);

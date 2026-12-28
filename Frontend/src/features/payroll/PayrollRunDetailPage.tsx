@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calculator, Check, CreditCard, FileText, Trash2 } from 'lucide-react';
+import { Calculator, Check, CreditCard, FileText, Paperclip, Trash2 } from 'lucide-react';
 import { approvePayrollRun, deletePayrollRun, getPayrollRun, getPayslip, markPayrollRunPaid, patchPayrollItem, recalculatePayrollRun, voidPayrollRun } from '../../api/payroll';
 import { listBankAccounts } from '../../api/banking';
 import type { PayrollLine } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Drawer } from '../../components/Drawer';
+import { EntityAttachmentsDialog } from '../../components/EntityAttachmentsDialog';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { MoneyCell } from '../../components/MoneyCell';
 import { MoneyInput } from '../../components/MoneyInput';
@@ -49,6 +50,7 @@ export function PayrollRunDetailPage() {
   const [payBankAccountId, setPayBankAccountId] = useState('');
   const [payDate, setPayDate] = useState(TODAY_ISO);
   const [payslipLine, setPayslipLine] = useState<PayrollLine | null>(null);
+  const [attOpen, setAttOpen] = useState(false);
 
   const { data: payslip } = useQuery({
     queryKey: ['payslip', id, payslipLine?.employeeId],
@@ -328,6 +330,23 @@ export function PayrollRunDetailPage() {
         </div>
       </div>
 
+      <div className="card-surface p-4 mt-5 flex items-center gap-3">
+        <Paperclip className="w-4 h-4 text-[#64748B]" />
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-medium text-[#0F172A]">Attachments</div>
+          <div className="text-xs text-[#64748B]">
+            Bank payment slip, signed payroll sheet, or supporting documents
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setAttOpen(true)}
+          className="h-8 px-3 text-xs font-medium text-[#1E5AA8] bg-white border border-[#BFDBFE] hover:bg-blue-50 rounded-[6px]"
+        >
+          Manage files
+        </button>
+      </div>
+
       {payslipLine && (
         <PayslipModal
           open
@@ -414,6 +433,16 @@ export function PayrollRunDetailPage() {
         onConfirm={handleVoid}
         onCancel={() => setVoidOpen(false)}
       />
+
+      {attOpen && (
+        <EntityAttachmentsDialog
+          open
+          onClose={() => setAttOpen(false)}
+          entityType="payroll_run"
+          entityId={run.id}
+          title={`Payroll run ${run.number}`}
+        />
+      )}
     </div>
   );
 }

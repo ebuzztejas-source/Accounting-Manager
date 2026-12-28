@@ -11,6 +11,10 @@ export type AttachmentEntityType =
   | 'journal_entry'
   | 'employee'
   | 'bank_statement'
+  | 'bank_transfer'
+  | 'payroll_run'
+  | 'cash_requirement'
+  | 'salary_advance'
   | 'company'
   | 'project';
 
@@ -46,6 +50,7 @@ function viewToAttachmentItem(v: AttachmentView, previewUrl = ''): AttachmentIte
     sizeBytes: Number(v.sizeBytes),
     uploadedAt: typeof v.createdAt === 'string' ? v.createdAt : '',
     previewUrl,
+    category: v.category ?? null,
   };
 }
 
@@ -85,7 +90,8 @@ export async function uploadReceipt(
   entityType: AttachmentEntityType,
   entityId: string,
   file: File,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number) => void,
+  category?: string
 ): Promise<AttachmentItem> {
   const prepared = await compressReceiptImage(file);
   if (!RECEIPT_MIME_TYPES.has(prepared.type)) {
@@ -108,6 +114,7 @@ export async function uploadReceipt(
   const form = new FormData();
   form.set('entityType', entityType);
   form.set('entityId', entityId);
+  if (category) form.set('category', category);
   form.set('file', prepared, prepared.name);
   const res = await apiRequest<AttachmentItem>({
     method: 'POST',
@@ -131,12 +138,30 @@ export async function uploadPendingReceipt(
 ): Promise<void> {
   const file = item?.file;
   if (!file || isModuleMocked('attachments')) return;
-  const uploaded = await uploadReceipt(entityType, entityId, file);
+  const uploaded = await uploadReceipt(entityType, entityId, file, undefined, item?.category ?? undefined);
   const existing = await listEntityAttachments(entityType, entityId);
   for (const other of existing) {
     if (other.id !== uploaded.id) {
       await deleteAttachment(other.id).catch(() => undefined);
     }
+  }
+}
+
+/**
+ * Multi-document variant for entities that keep several uploads (e.g. an
+ * invoice with an "invoice" doc plus an "efd" doc). Uploads every item that
+ * still has a local File, preserving each item's category, and leaves all
+ * other attachments on the entity untouched.
+ */
+export async function uploadPendingAttachments(
+  entityType: AttachmentEntityType,
+  entityId: string,
+  items: ReadonlyArray<AttachmentItem | null | undefined>
+): Promise<void> {
+  if (isModuleMocked('attachments')) return;
+  for (const item of items) {
+    if (!item?.file) continue;
+    await uploadReceipt(entityType, entityId, item.file, undefined, item.category ?? undefined);
   }
 }
 

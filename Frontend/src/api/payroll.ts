@@ -127,13 +127,13 @@ export async function createEmployee(input: EmployeeInput): Promise<Employee> {
   return res.data;
 }
 
-export async function listAdvances(companyId: string): Promise<SalaryAdvance[]> {
+export async function listAdvances(companyId: string, year?: number): Promise<SalaryAdvance[]> {
   const all: SalaryAdvance[] = [];
   let cursor: string | null = null;
   do {
-    const res: ApiResponse<SalaryAdvance[]> = await apiRequest<SalaryAdvance[], { cursor?: string; limit?: number }>({
+    const res: ApiResponse<SalaryAdvance[]> = await apiRequest<SalaryAdvance[], { cursor?: string; limit?: number; year?: number }>({
       method: 'GET',
-      url: `/api/v1/salary-advances?limit=100` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      url: `/api/v1/salary-advances?limit=100` + (year ? `&year=${year}` : '') + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
       mapResponse: (data) => {
         const list = Array.isArray(data)
           ? (data as BackendAdvanceView[])
@@ -188,13 +188,13 @@ export async function createAdvance(
   return res.data;
 }
 
-export async function listPayrollRuns(companyId: string): Promise<PayrollRun[]> {
+export async function listPayrollRuns(companyId: string, year?: number): Promise<PayrollRun[]> {
   const all: PayrollRun[] = [];
   let cursor: string | null = null;
   do {
     const res: ApiResponse<PayrollRun[]> = await apiRequest<PayrollRun[], { cursor?: string; limit?: number; year?: number }>({
       method: 'GET',
-      url: `/api/v1/payroll/runs?limit=100` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      url: `/api/v1/payroll/runs?limit=100` + (year ? `&year=${year}` : '') + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
       mapResponse: (data) => {
         const list = Array.isArray(data)
           ? (data as BackendPayrollRunView[])

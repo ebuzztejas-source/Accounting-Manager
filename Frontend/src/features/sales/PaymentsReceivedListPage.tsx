@@ -1,16 +1,19 @@
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Paperclip, Plus } from 'lucide-react';
 import { listPaymentsReceived, voidPayment } from '../../api/sales';
 import type { PaymentReceived } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
+import { EntityAttachmentsDialog } from '../../components/EntityAttachmentsDialog';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { ReasonDialog } from '../../components/ReasonDialog';
 import { StatusChip } from '../../components/StatusChip';
+import { FilterBar } from '../../components/FilterBar';
+import { YearFilter } from '../../components/YearFilter';
 import { useToast } from '../../components/Toast';
 import { formatDate } from '../../lib/dates';
 import { useListNewShortcut } from '../../lib/useListNewShortcut';
@@ -22,15 +25,17 @@ export function PaymentsReceivedListPage() {
   const { pushToast } = useToast();
 
   const [voidTarget, setVoidTarget] = useState<PaymentReceived | null>(null);
+  const [attTarget, setAttTarget] = useState<PaymentReceived | null>(null);
   const [voiding, setVoiding] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
+  const [year, setYear] = useState<number | null>(null);
 
   const goNew = useCallback(() => navigate('/sales/payments/new'), [navigate]);
   useListNewShortcut(goNew, can('post_document'));
 
   const { data: rows = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['payments-received', companyId],
-    queryFn: () => listPaymentsReceived(companyId || 'comp-mlima'),
+    queryKey: ['payments-received', companyId, year],
+    queryFn: () => listPaymentsReceived(companyId || 'comp-mlima', year ?? undefined),
     enabled: !!companyId,
   });
 
@@ -117,21 +122,35 @@ export function PaymentsReceivedListPage() {
 
       {actionError ? <ErrorBanner error={actionError} className="mb-4" /> : null}
 
+      <FilterBar>
+        <YearFilter value={year} onChange={setYear} />
+      </FilterBar>
+
       <DataTable
         rows={rows}
         columns={columns}
         getRowKey={(r) => r.id}
-        rowActions={(r) =>
-          (r.status ?? 'posted') !== 'void' && can('void_document') ? (
+        rowActions={(r) => (
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setVoidTarget(r)}
-              className="text-xs font-medium text-[#B91C1C] hover:underline"
+              onClick={() => setAttTarget(r)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#1E5AA8] hover:underline"
             >
-              Cancel
+              <Paperclip className="w-3.5 h-3.5" />
+              Files
             </button>
-          ) : null
-        }
+            {(r.status ?? 'posted') !== 'void' && can('void_document') ? (
+              <button
+                type="button"
+                onClick={() => setVoidTarget(r)}
+                className="text-xs font-medium text-[#B91C1C] hover:underline"
+              >
+                Cancel
+              </button>
+            ) : null}
+          </div>
+        )}
         loading={isLoading}
         error={error}
         onRetry={() => refetch()}
@@ -149,6 +168,16 @@ export function PaymentsReceivedListPage() {
         onConfirm={handleVoid}
         onCancel={() => setVoidTarget(null)}
       />
+
+      {attTarget && (
+        <EntityAttachmentsDialog
+          open
+          onClose={() => setAttTarget(null)}
+          entityType="payment"
+          entityId={attTarget.id}
+          title={`Receipt ${attTarget.number} — ${attTarget.clientName}`}
+        />
+      )}
     </div>
   );
 }

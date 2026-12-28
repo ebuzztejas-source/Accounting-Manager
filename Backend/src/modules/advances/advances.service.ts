@@ -164,7 +164,7 @@ export async function createAdvance(
 
 export async function listAdvances(
   companyId: string,
-  filters: { employeeId?: string; status?: string },
+  filters: { employeeId?: string; status?: string; year?: number },
   limit: number,
   cursorValue: unknown,
 ): Promise<{ advances: AdvanceView[]; nextCursor: string | null }> {
@@ -182,6 +182,10 @@ export async function listAdvances(
     }
     values.push(filters.status);
     conditions.push(`a.status = $${values.length}`);
+  }
+  if (filters.year) {
+    values.push(filters.year);
+    conditions.push(`EXTRACT(YEAR FROM a.advance_date) = $${values.length}`);
   }
   if (typeof cursorValue === 'string' && cursorValue) {
     const cursor = decodeCursor(cursorValue);
@@ -207,7 +211,7 @@ export async function listAdvances(
 }
 
 export function parseAdvanceQuery(input: Record<string, unknown>) {
-  const filters: { employeeId?: string; status?: string } = {};
+  const filters: { employeeId?: string; status?: string; year?: number } = {};
   const employeeId = optionalUuid(input.employeeId ?? input.employee_id, 'employeeId');
   if (employeeId) filters.employeeId = employeeId;
   if (input.status !== undefined && input.status !== '') {
@@ -217,6 +221,15 @@ export function parseAdvanceQuery(input: Record<string, unknown>) {
       });
     }
     filters.status = input.status;
+  }
+  if (input.year !== undefined && input.year !== '' && input.year !== null) {
+    const year = Number(input.year);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      throw new AppError('VALIDATION_ERROR', 'year must be a valid year.', {
+        layer: 'route/validation',
+      });
+    }
+    filters.year = year;
   }
   return { filters, limit: parseLimit(input.limit) };
 }

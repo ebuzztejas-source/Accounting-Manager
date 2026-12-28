@@ -54,9 +54,18 @@ function monthRange(offsetMonths: number): { from: string; to: string } {
 // Real backend calls — each widget hits its own endpoint(s).
 // ---------------------------------------------------------------------------
 
-async function fetchPlWidget(): Promise<NonNullable<DashboardWidgetData['pl']>> {
-  const cur = monthRange(0);
-  const prev = monthRange(-1);
+async function fetchPlWidget(year?: number): Promise<NonNullable<DashboardWidgetData['pl']>> {
+  let cur: { from: string; to: string };
+  let prev: { from: string; to: string };
+  if (year) {
+    const today = iso(new Date());
+    const to = year === new Date(TODAY_ISO).getFullYear() ? today : `${year}-12-31`;
+    cur = { from: `${year}-01-01`, to };
+    prev = { from: `${year - 1}-01-01`, to: `${year - 1}${to.slice(4)}` };
+  } else {
+    cur = monthRange(0);
+    prev = monthRange(-1);
+  }
   const [c, p] = await Promise.all([
     apiRequest<Record<string, unknown>>({
       method: 'GET',
@@ -176,6 +185,7 @@ async function fetchOverviewWidget(): Promise<NonNullable<DashboardWidgetData['o
 export async function getDashboardWidget(
   companyId: string,
   widget: DashboardWidget,
+  year?: number,
 ): Promise<DashboardWidgetData> {
   // Mock path: when the backing module is mocked, slice the seeded summary.
   const moduleFor: Record<DashboardWidget, string> = {
@@ -206,7 +216,7 @@ export async function getDashboardWidget(
   }
   switch (widget) {
     case 'pl':
-      return { pl: await fetchPlWidget() };
+      return { pl: await fetchPlWidget(year) };
     case 'balances':
       return { balances: await fetchBalancesWidget() };
     case 'cash':

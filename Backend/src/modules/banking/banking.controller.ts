@@ -87,7 +87,12 @@ export const bankRegisterController = asyncHandler(async (req, res) => {
 });
 
 export const listTransfersController = asyncHandler(async (req, res) => {
-  const result = await listTransfers(companyId(req), req.query.limit, req.query.cursor);
+  const result = await listTransfers(
+    companyId(req),
+    req.query.limit,
+    req.query.cursor,
+    req.query.year,
+  );
   res.json({ data: result.transfers, meta: { nextCursor: result.nextCursor } });
 });
 

@@ -6,6 +6,7 @@ import {
   contactLedgerController,
   createJournalEntryController,
   deleteJournalEntryController,
+  deleteOpeningBalancesController,
   getJournalEntryController,
   listJournalEntriesController,
   patchJournalEntryController,
@@ -73,6 +74,13 @@ export function createLedgerRouter(executor?: Queryable): express.Router {
     requireCompany(executor),
     requirePermission('edit_journal'),
     postOpeningBalancesController,
+  );
+  router.delete(
+    '/opening-balances',
+    authenticate,
+    requireCompany(executor),
+    requirePermission('edit_journal'),
+    deleteOpeningBalancesController,
   );
   router.get(
     '/ledger/accounts/:accountId',

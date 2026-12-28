@@ -37,7 +37,7 @@ function companyId(req: Request): string {
 }
 
 export const listPaymentsController = asyncHandler(async (req, res) => {
-  const payments = await listPayments(companyId(req), req.query.direction);
+  const payments = await listPayments(companyId(req), req.query.direction, req.query.year);
   res.json({ data: payments, meta: {} });
 });
 

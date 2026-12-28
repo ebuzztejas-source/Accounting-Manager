@@ -32,3 +32,14 @@ export function daysBetween(fromIso: string, toIso: string): number {
 }
 
 export const TODAY_ISO = '2026-12-04';
+
+export function yearRange(year: number): { from: string; to: string } {
+  return { from: `${year}-01-01`, to: `${year}-12-31` };
+}
+
+export function yearOptions(): number[] {
+  const current = new Date(TODAY_ISO).getFullYear();
+  const years: number[] = [];
+  for (let y = current + 1; y >= current - 5; y--) years.push(y);
+  return years;
+}

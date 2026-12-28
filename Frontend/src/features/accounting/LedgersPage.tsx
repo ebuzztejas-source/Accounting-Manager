@@ -11,7 +11,8 @@ import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { PrintLetterhead } from '../../components/PrintLetterhead';
 import { TableSkeleton } from '../../components/Skeleton';
-import { formatDate } from '../../lib/dates';
+import { formatDate, TODAY_ISO, yearRange } from '../../lib/dates';
+import { YearFilter } from '../../components/YearFilter';
 import { formatTZS } from '../../lib/money';
 
 export function LedgersPage() {
@@ -129,6 +130,28 @@ export function LedgersPage() {
 
         <DatePicker id="led-from" label="From" value={fromDate} onChange={setFromDate} />
         <DatePicker id="led-to" label="To" value={toDate} onChange={setToDate} />
+        <div>
+          <span className="block text-xs font-medium text-[#0F172A] mb-1">Quick year</span>
+          <YearFilter
+            value={
+              /^\d{4}-01-01$/.test(fromDate) &&
+              fromDate.slice(0, 4) === toDate.slice(0, 4) &&
+              toDate.endsWith('-12-31')
+                ? Number(fromDate.slice(0, 4))
+                : null
+            }
+            onChange={(y) => {
+              if (y) {
+                const r = yearRange(y);
+                setFromDate(r.from);
+                setToDate(r.to);
+              } else {
+                setFromDate('2000-01-01');
+                setToDate(TODAY_ISO);
+              }
+            }}
+          />
+        </div>
       </div>
 
       {error ? (

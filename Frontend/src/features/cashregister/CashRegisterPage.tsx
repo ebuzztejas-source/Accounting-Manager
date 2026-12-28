@@ -4,6 +4,7 @@ import {
   ArrowDownToLine,
   Download,
   Plus,
+  ReceiptText,
   Save,
   Trash2,
 } from 'lucide-react';
@@ -18,7 +19,11 @@ import {
 } from '../../api/cashregister';
 import { listBankAccounts, createBankTransfer } from '../../api/banking';
 import { listAccounts } from '../../api/accounting';
+import { saveExpense } from '../../api/expenses';
+import { listProjectSites, listProjects } from '../../api/projects';
+import type { Account } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
+import { AccountPicker } from '../../components/AccountPicker';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { PageHeader } from '../../components/PageHeader';
 import { Skeleton } from '../../components/Skeleton';
@@ -109,6 +114,8 @@ export function CashRegisterPage() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [bankAccountId, setBankAccountId] = useState('');
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [expenseAcct, setExpenseAcct] = useState<Account | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   const draftKey = `cashreg:${companyId}:${workDate}`;
@@ -135,6 +142,12 @@ export function CashRegisterPage() {
     enabled: !!companyId,
   });
   const banks = banksQuery.data ?? [];
+  const projectsQuery = useQuery({
+    queryKey: ['projects-picker', companyId],
+    queryFn: () => listProjects(companyId || 'comp-mlima'),
+    enabled: !!companyId,
+  });
+  const projects = projectsQuery.data ?? [];
   const cashAccount = useMemo(() => {
     const accounts = accountsQuery.data ?? [];
     return (
@@ -227,6 +240,77 @@ export function CashRegisterPage() {
 
   const updateRow = (i: number, patch: Partial<RegisterRow>) =>
     setRows((rs) => rs.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
+
+  const pickProject = (i: number, projectId: string) => {
+    const p = projects.find((item) => item.id === projectId) ?? null;
+    updateRow(i, {
+      projectId: p?.id,
+      projectName: p?.name,
+      siteId: undefined,
+      siteName: undefined,
+      site: p?.name ?? '',
+    });
+  };
+
+  const convertibleRows = useMemo(
+    () =>
+      rows
+        .map((r, i) => ({ r, i }))
+        .filter((t) => num(t.r.amt) > 0 && !t.r.expenseId && !!t.r.projectId),
+    [rows],
+  );
+  const convertibleTotal = convertibleRows.reduce((s, t) => s + num(t.r.amt), 0);
+  const skippedRows = rows.filter((r) => num(r.amt) > 0 && !r.expenseId && !r.projectId).length;
+
+  const convertMutation = useMutation({
+    mutationFn: async () => {
+      if (!expenseAcct || !cashAccount) {
+        throw new Error('Pick an expense account first.');
+      }
+      if (convertibleRows.length === 0) {
+        throw new Error('No rows to convert — each row needs an amount and a project.');
+      }
+      const created = new Map<number, string>();
+      for (const { r, i } of convertibleRows) {
+        const exp = await saveExpense(companyId || 'comp-mlima', {
+          date: workDate,
+          supplierName: r.by.trim() || r.siteName || r.projectName || 'Site cash advance',
+          projectId: r.projectId,
+          projectName: r.projectName,
+          siteId: r.siteId,
+          siteName: r.siteName,
+          accountId: expenseAcct.id,
+          accountName: expenseAcct.name,
+          paidFromAccountId: cashAccount.id,
+          description: r.det.trim() || `Cash withdrawal — ${r.site || r.projectName || 'site'}`,
+          subtotal: num(r.amt).toFixed(2),
+          vatAmount: '0.00',
+          vatTreatment: 'exempt',
+          total: num(r.amt).toFixed(2),
+          notes: `Converted from cash withdrawal register ${workDate}`,
+        });
+        created.set(i, exp.id);
+      }
+      return created;
+    },
+    onSuccess: (created) => {
+      setRows((rs) =>
+        rs.map((r, i) => (created.has(i) ? { ...r, expenseId: created.get(i) } : r)),
+      );
+      setConvertOpen(false);
+      setExpenseAcct(null);
+      pushToast({
+        title: 'Expenses created',
+        message: `${created.size} draft expense${created.size === 1 ? '' : 's'} — review under Expenses`,
+        variant: 'success',
+      });
+      void qc.invalidateQueries({ queryKey: ['expenses'] });
+    },
+    onError: (err) => {
+      setError(err);
+      setConvertOpen(false);
+    },
+  });
   const updateReceived = (i: number, patch: Partial<CashReceivedLine>) =>
     setReceived((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
 
@@ -339,7 +423,7 @@ export function CashRegisterPage() {
                   <th className={`${thCls} text-center w-10`}><span className="sr-only">Ticked</span></th>
                   <th className={`${thCls} w-10`}>No</th>
                   <th className={thCls}>Approval Date</th>
-                  <th className={thCls}>Site Name</th>
+                  <th className={thCls}>Project / Site</th>
                   <th className={thCls}>Approved By</th>
                   <th className={thCls}>Time</th>
                   <th className={thCls}>Details</th>
@@ -360,7 +444,40 @@ export function CashRegisterPage() {
                     </td>
                     <td className={`${tdCls} text-center text-xs text-[#64748B]`}>{i + 1}</td>
                     <td className={tdCls}><input className={inputCls} value={r.date} placeholder="dd/mm/yyyy" onChange={(e) => updateRow(i, { date: e.target.value })} /></td>
-                    <td className={tdCls}><input className={inputCls} value={r.site} placeholder="Site" onChange={(e) => updateRow(i, { site: e.target.value })} /></td>
+                    <td className={tdCls}>
+                      <div className="flex flex-col gap-1 p-1 min-w-[190px]">
+                        <select
+                          className="w-full px-1 py-1 text-xs bg-transparent border-0 outline-none focus:bg-[#EFF6FF] rounded-[4px"
+                          value={r.projectId ?? ''}
+                          onChange={(e) => pickProject(i, e.target.value)}
+                        >
+                          <option value="">Project…</option>
+                          {projects.map((p) => (
+                            <option key={p.id} value={p.id}>{p.name}</option>
+                          ))}
+                        </select>
+                        {r.projectId ? (
+                          <RegisterRowSiteSelect
+                            projectId={r.projectId}
+                            value={r.siteId ?? ''}
+                            onPick={(siteId, siteName) =>
+                              updateRow(i, {
+                                siteId: siteId || undefined,
+                                siteName: siteName || undefined,
+                                site: siteName || r.projectName || '',
+                              })
+                            }
+                          />
+                        ) : r.site ? (
+                          <div className="px-1 text-[11px] text-[#64748B] truncate" title={r.site}>
+                            {r.site}
+                          </div>
+                        ) : null}
+                        {r.expenseId ? (
+                          <div className="px-1 text-[10px] font-medium text-[#15803D]">→ expense draft</div>
+                        ) : null}
+                      </div>
+                    </td>
                     <td className={tdCls}><input className={inputCls} value={r.by} placeholder="Approved by" onChange={(e) => updateRow(i, { by: e.target.value })} /></td>
                     <td className={tdCls}><input className={inputCls} value={r.time} placeholder="10:30 AM" onChange={(e) => updateRow(i, { time: e.target.value })} /></td>
                     <td className={tdCls}><input className={inputCls} value={r.det} placeholder="Details / purpose" onChange={(e) => updateRow(i, { det: e.target.value })} /></td>
@@ -466,6 +583,22 @@ export function CashRegisterPage() {
             >
               <Plus className="w-4 h-4" /> Add row
             </button>
+            {can('create_document') ? (
+              <button
+                type="button"
+                disabled={convertibleRows.length === 0}
+                onClick={() => setConvertOpen(true)}
+                title={
+                  convertibleRows.length === 0
+                    ? 'Rows need an amount and a project before they can become expenses'
+                    : undefined
+                }
+                className="h-9 px-4 inline-flex items-center gap-1.5 text-sm font-medium text-[#0F766E] bg-[#F0FDFA] border border-[#99F6E4] hover:bg-[#CCFBF1] rounded-[6px] disabled:opacity-50"
+              >
+                <ReceiptText className="w-4 h-4" /> Convert to expenses
+                {convertibleRows.length > 0 ? ` (${convertibleRows.length})` : ''}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={exportRegisterCsv}
@@ -480,6 +613,46 @@ export function CashRegisterPage() {
           </p>
         </div>
       )}
+
+      {convertOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white border border-[#E2E8F0] rounded-[6px] shadow-lg max-w-md w-full p-5">
+            <h3 className="text-sm font-semibold text-[#0F172A] mb-1">Convert register rows to expenses</h3>
+            <p className="text-xs text-[#64748B] mb-3">
+              Creates a <strong>draft expense</strong> for each row that has an amount and a project —
+              paid from <strong>{cashAccount ? `${cashAccount.code} ${cashAccount.name}` : 'Cash on Hand'}</strong>,
+              dated {workDate}. Total:{' '}
+              <strong className="tabular-nums">{fmt(convertibleTotal)}</strong> across{' '}
+              {convertibleRows.length} row{convertibleRows.length === 1 ? '' : 's'}.
+              {skippedRows > 0 ? ` ${skippedRows} row${skippedRows === 1 ? '' : 's'} skipped (no project).` : ''}
+            </p>
+            <AccountPicker
+              id="convert-expense-account"
+              label="Expense account"
+              value={expenseAcct?.id ?? ''}
+              onChange={setExpenseAcct}
+              filterTypes={['expense']}
+            />
+            <div className="flex justify-end gap-2 mt-4">
+              <button
+                type="button"
+                onClick={() => setConvertOpen(false)}
+                className="px-3 py-1.5 text-sm border border-[#E2E8F0] rounded-[6px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={convertMutation.isPending || !expenseAcct}
+                onClick={() => convertMutation.mutate()}
+                className="px-3.5 py-1.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-[6px] disabled:opacity-60"
+              >
+                {convertMutation.isPending ? 'Converting…' : 'Create expenses'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {tab === 'cashflow' && (
         <div className="space-y-4">
@@ -724,5 +897,40 @@ export function CashRegisterPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Site dropdown for one register row — options come from the row's project. */
+function RegisterRowSiteSelect({
+  projectId,
+  value,
+  onPick,
+}: {
+  projectId: string;
+  value: string;
+  onPick: (siteId: string, siteName: string) => void;
+}) {
+  const sitesQuery = useQuery({
+    queryKey: ['register-row-sites', projectId],
+    queryFn: () => listProjectSites(projectId),
+    enabled: !!projectId,
+  });
+  const sites = sitesQuery.data ?? [];
+  return (
+    <select
+      className="w-full px-1 py-1 text-xs bg-transparent border-0 outline-none focus:bg-[#ECFDF5] rounded-[4px] text-[#475569]"
+      value={value}
+      onChange={(e) => {
+        const s = sites.find((item) => item.id === e.target.value) ?? null;
+        onPick(s?.id ?? '', s?.name ?? '');
+      }}
+    >
+      <option value="">{sites.length === 0 ? 'All / General site' : 'Site…'}</option>
+      {sites.map((s) => (
+        <option key={s.id} value={s.id}>
+          {s.name}
+        </option>
+      ))}
+    </select>
   );
 }

@@ -1,6 +1,6 @@
 import { addMoney, cmpMoney, isPositiveMoney, subMoney, sumMoney } from '../lib/money';
 import { apiRequest, ApiClientError, isModuleMocked } from './client';
-import { uploadPendingReceipt } from './attachments';
+import { uploadPendingAttachments, uploadPendingReceipt } from './attachments';
 import {
   invoiceViewToInvoice,
   lineItemToBackendItem,
@@ -85,17 +85,29 @@ export interface ListSalesParams {
   status?: string;
   search?: string;
   projectId?: string;
+  from?: string;
+  to?: string;
+  year?: number;
   cursor?: string | null;
   limit?: number;
 }
 
+function dateRangeParams(params: { from?: string; to?: string }): string {
+  let out = '';
+  if (params.from) out += `&from=${encodeURIComponent(params.from)}`;
+  if (params.to) out += `&to=${encodeURIComponent(params.to)}`;
+  return out;
+}
+
 export async function listQuotations(params: ListSalesParams): Promise<{ items: Quotation[]; meta: PaginationMeta }> {
   const statusParam = params.status && params.status !== 'all' ? `status=${params.status}&` : '';
+  const yearParam = params.year ? `&year=${params.year}` : '';
   const res = await apiRequest<Quotation[]>({
     method: 'GET',
     url:
       `/api/v1/quotations?${statusParam}` +
       `&q=${encodeURIComponent(params.search ?? '')}` +
+      yearParam +
       `&limit=${params.limit ?? 50}` +
       (params.cursor ? `&cursor=${encodeURIComponent(params.cursor)}` : ''),
     mapResponse: (data) => (data as BackendQuotationView[]).map(quotationViewToQuotation),
@@ -321,6 +333,7 @@ export async function listInvoices(params: ListSalesParams): Promise<{ items: In
     method: 'GET',
     url: `/api/v1/invoices?${statusParam}` +
       `&q=${encodeURIComponent(params.search ?? '')}` +
+      dateRangeParams(params) +
       `&limit=${params.limit ?? 50}` +
       (params.cursor ? `&cursor=${encodeURIComponent(params.cursor)}` : ''),
     mapResponse: (data) => (data as BackendInvoiceView[]).map(invoiceViewToInvoice),
@@ -446,7 +459,7 @@ export async function saveInvoice(
   });
   const saved = res.data;
   if (saved?.id) {
-    await uploadPendingReceipt('invoice', saved.id, payload.attachments?.[0]);
+    await uploadPendingAttachments('invoice', saved.id, payload.attachments ?? []);
   }
   if (payload.postNow && !isModuleMocked('invoices') && saved?.id && saved.status === 'draft') {
     const posted = await apiRequest<Invoice>({
@@ -536,10 +549,10 @@ export async function voidPayment(id: string, reason: string): Promise<void> {
   });
 }
 
-export async function listPaymentsReceived(companyId: string): Promise<PaymentReceived[]> {
+export async function listPaymentsReceived(companyId: string, year?: number): Promise<PaymentReceived[]> {
   const res = await apiRequest<PaymentReceived[]>({
     method: 'GET',
-    url: `/api/v1/payments?direction=received&limit=100`,
+    url: `/api/v1/payments?direction=received&limit=100` + (year ? `&year=${year}` : ''),
     mapResponse: (data) => (data as BackendPaymentView[]).map(paymentViewToReceived),
     mockHandler: async () => {
       await mockDelay();

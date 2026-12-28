@@ -5,11 +5,13 @@ import type { CashRequirement } from './types';
 export async function listCashRequirements(params?: {
   status?: string;
   q?: string;
+  year?: number;
   limit?: number;
 }): Promise<CashRequirement[]> {
   const search = new URLSearchParams();
   if (params?.status) search.set('status', params.status);
   if (params?.q) search.set('q', params.q);
+  if (params?.year) search.set('year', String(params.year));
   if (params?.limit) search.set('limit', String(params.limit));
   const qs = search.toString();
   const res = await apiRequest<CashRequirement[]>({

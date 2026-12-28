@@ -55,7 +55,22 @@ export const listRequirementsController = asyncHandler(async (req, res) => {
       layer: 'route/validation',
     });
   }
-  const items = await listRequirements(companyId(req), { status, q: search, limit: rawLimit });
+  let year: number | undefined;
+  if (q.year !== undefined && q.year !== '' && q.year !== null) {
+    const y = Number(q.year);
+    if (!Number.isInteger(y) || y < 2000 || y > 2100) {
+      throw new AppError('VALIDATION_ERROR', 'year must be a valid year.', {
+        layer: 'route/validation',
+      });
+    }
+    year = y;
+  }
+  const items = await listRequirements(companyId(req), {
+    status,
+    q: search,
+    limit: rawLimit,
+    year,
+  });
   res.json({ data: items, meta: {} });
 });
 

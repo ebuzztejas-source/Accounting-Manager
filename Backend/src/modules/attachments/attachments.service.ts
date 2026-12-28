@@ -16,7 +16,10 @@ const PRESIGN_TTL_SECONDS = 900;
 const DOWNLOAD_TTL_SECONDS = 300;
 const PENDING_TTL_MINUTES = 15;
 
-const ENTITY_TABLES: Record<string, { table: string; draftable: boolean }> = {
+const ENTITY_TABLES: Record<
+  string,
+  { table: string; draftable: boolean; deletableStatuses?: string[] }
+> = {
   invoice: { table: 'invoices', draftable: true },
   quotation: { table: 'quotations', draftable: true },
   bill: { table: 'bills', draftable: true },
@@ -26,6 +29,18 @@ const ENTITY_TABLES: Record<string, { table: string; draftable: boolean }> = {
   journal_entry: { table: 'journal_entries', draftable: true },
   employee: { table: 'employees', draftable: false },
   bank_statement: { table: 'bank_statements', draftable: false },
+  bank_transfer: { table: 'bank_transfers', draftable: false },
+  payroll_run: { table: 'payroll_runs', draftable: true },
+  cash_requirement: {
+    table: 'cash_requirements',
+    draftable: true,
+    deletableStatuses: ['pending'],
+  },
+  salary_advance: {
+    table: 'salary_advances',
+    draftable: true,
+    deletableStatuses: ['open'],
+  },
   company: { table: 'companies', draftable: false },
   project: { table: 'projects', draftable: false },
 };
@@ -493,7 +508,8 @@ export async function deleteAttachment(
       `SELECT status FROM ${mapping.table} WHERE id = $1 AND company_id = $2`,
       [attachment.entityId, companyId],
     );
-    parentIsDraft = parent.rows[0]?.status === 'draft';
+    const editableStatuses = mapping.deletableStatuses ?? ['draft'];
+    parentIsDraft = editableStatuses.includes(parent.rows[0]?.status ?? '');
   }
   // Vault documents (company/project) have no draft/posted lifecycle — always deletable.
   if (!VAULT_ENTITY_TYPES.has(attachment.entityType) && !parentIsDraft) {
@@ -829,11 +845,13 @@ export function parseReceiptQuery(input: Record<string, unknown>): {
   if (input.entityType !== undefined && input.entityType !== '') {
     if (
       typeof input.entityType !== 'string' ||
-      !['invoice', 'bill', 'expense', 'cash_voucher'].includes(input.entityType)
+      !SEARCHABLE_ENTITY_TYPES.includes(input.entityType)
     ) {
-      throw new AppError('VALIDATION_ERROR', 'entityType must be invoice, bill, expense or cash_voucher.', {
-        layer: 'route/validation',
-      });
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `entityType must be one of: ${SEARCHABLE_ENTITY_TYPES.join(', ')}.`,
+        { layer: 'route/validation' },
+      );
     }
     filters.entityType = input.entityType;
   }
@@ -901,6 +919,23 @@ interface ReceiptRow {
   thumbnail: boolean;
 }
 
+// Document types that appear in the receipts library search. Each needs a
+// UNION branch below supplying documentNumber/documentDate/party/amount.
+const SEARCHABLE_ENTITY_TYPES: readonly string[] = [
+  'invoice',
+  'bill',
+  'expense',
+  'cash_voucher',
+  'payment',
+  'bank_transfer',
+  'payroll_run',
+  'cash_requirement',
+  'salary_advance',
+] as const;
+
+// Entity types with a contact_id — the only ones a contactId filter can match.
+const CONTACT_LINKED_TYPES = new Set(['invoice', 'bill', 'expense', 'payment']);
+
 export async function searchReceipts(
   companyId: string,
   filters: ReceiptFilters,
@@ -909,9 +944,11 @@ export async function searchReceipts(
 ): Promise<{ receipts: ReceiptRow[]; nextCursor: string | null }> {
   let wanted = filters.entityType
     ? [filters.entityType]
-    : ['invoice', 'bill', 'expense', 'cash_voucher'];
-  // vouchers have no contact link, so they can never match a contactId filter
-  if (filters.contactId) wanted = wanted.filter((t) => t !== 'cash_voucher');
+    : [...SEARCHABLE_ENTITY_TYPES];
+  // Only contact-linked documents can match a contactId filter.
+  if (filters.contactId) {
+    wanted = wanted.filter((t) => CONTACT_LINKED_TYPES.has(t));
+  }
   const branches: string[] = [];
   const values: unknown[] = [companyId];
   const bind = (v: unknown) => `$${values.push(v)}`;
@@ -1001,6 +1038,87 @@ export async function searchReceipts(
        WHERE a.company_id = $1 AND a.entity_type = 'cash_voucher'
          ${qCond ? `AND (v.voucher_no ILIKE ${qCond} OR v.payee_name ILIKE ${qCond} OR v.purpose ILIKE ${qCond})` : ''}
          ${common.replaceAll('doc_date', 'v.voucher_date').replaceAll('amount', 'v.amount').replaceAll('project_id', 'v.project_id').replaceAll('site_id', 'v.site_id')}`);
+  }
+  if (wanted.includes('payment')) {
+    branches.push(`
+      SELECT a.id AS "attachmentId", 'payment' AS "entityType", p.id AS "entityId",
+             p.number AS "documentNumber", p.payment_date::text AS "documentDate",
+             c.name AS party, p.amount::text AS amount,
+             NULL::uuid AS "projectId", NULL::text AS "projectName",
+             NULL::uuid AS "siteId", NULL::text AS "siteName",
+             a.file_name AS "fileName", a.mime_type AS "mimeType",
+             (a.mime_type LIKE 'image/%') AS thumbnail
+        FROM attachments a
+        JOIN payments p ON p.id = a.entity_id
+        LEFT JOIN contacts c ON c.id = p.contact_id
+       WHERE a.company_id = $1 AND a.entity_type = 'payment'
+         ${contactCond ? `AND p.contact_id = ${contactCond}::uuid` : ''}
+         ${qCond ? `AND (p.number ILIKE ${qCond} OR c.name ILIKE ${qCond} OR p.reference ILIKE ${qCond})` : ''}
+         ${common.replaceAll('doc_date', 'p.payment_date').replaceAll('amount', 'p.amount').replaceAll('project_id', 'NULL').replaceAll('site_id', 'NULL')}`);
+  }
+  if (wanted.includes('bank_transfer')) {
+    branches.push(`
+      SELECT a.id AS "attachmentId", 'bank_transfer' AS "entityType", t.id AS "entityId",
+             t.number AS "documentNumber", t.transfer_date::text AS "documentDate",
+             NULL::text AS party, t.amount::text AS amount,
+             NULL::uuid AS "projectId", NULL::text AS "projectName",
+             NULL::uuid AS "siteId", NULL::text AS "siteName",
+             a.file_name AS "fileName", a.mime_type AS "mimeType",
+             (a.mime_type LIKE 'image/%') AS thumbnail
+        FROM attachments a
+        JOIN bank_transfers t ON t.id = a.entity_id
+       WHERE a.company_id = $1 AND a.entity_type = 'bank_transfer'
+         ${qCond ? `AND (t.number ILIKE ${qCond} OR t.reference ILIKE ${qCond})` : ''}
+         ${common.replaceAll('doc_date', 't.transfer_date').replaceAll('amount', 't.amount').replaceAll('project_id', 'NULL').replaceAll('site_id', 'NULL')}`);
+  }
+  if (wanted.includes('payroll_run')) {
+    branches.push(`
+      SELECT a.id AS "attachmentId", 'payroll_run' AS "entityType", r.id AS "entityId",
+             r.number AS "documentNumber", r.pay_date::text AS "documentDate",
+             NULL::text AS party, r.net_total::text AS amount,
+             NULL::uuid AS "projectId", NULL::text AS "projectName",
+             NULL::uuid AS "siteId", NULL::text AS "siteName",
+             a.file_name AS "fileName", a.mime_type AS "mimeType",
+             (a.mime_type LIKE 'image/%') AS thumbnail
+        FROM attachments a
+        JOIN payroll_runs r ON r.id = a.entity_id
+       WHERE a.company_id = $1 AND a.entity_type = 'payroll_run'
+         ${qCond ? `AND (r.number ILIKE ${qCond})` : ''}
+         ${common.replaceAll('doc_date', 'r.pay_date').replaceAll('amount', 'r.net_total').replaceAll('project_id', 'NULL').replaceAll('site_id', 'NULL')}`);
+  }
+  if (wanted.includes('cash_requirement')) {
+    branches.push(`
+      SELECT a.id AS "attachmentId", 'cash_requirement' AS "entityType", q.id AS "entityId",
+             q.requirement_no AS "documentNumber", q.created_at::date::text AS "documentDate",
+             q.requester_name AS party, q.amount::text AS amount,
+             q.project_id AS "projectId", p.name AS "projectName",
+             q.site_id AS "siteId", s.name AS "siteName",
+             a.file_name AS "fileName", a.mime_type AS "mimeType",
+             (a.mime_type LIKE 'image/%') AS thumbnail
+        FROM attachments a
+        JOIN cash_requirements q ON q.id = a.entity_id
+        LEFT JOIN projects p ON p.id = q.project_id
+        LEFT JOIN sites s ON s.id = q.site_id
+       WHERE a.company_id = $1 AND a.entity_type = 'cash_requirement'
+         ${qCond ? `AND (q.requirement_no ILIKE ${qCond} OR q.purpose ILIKE ${qCond} OR q.requester_name ILIKE ${qCond})` : ''}
+         ${common.replaceAll('doc_date', 'q.created_at::date').replaceAll('amount', 'q.amount').replaceAll('project_id', 'q.project_id').replaceAll('site_id', 'q.site_id')}`);
+  }
+  if (wanted.includes('salary_advance')) {
+    branches.push(`
+      SELECT a.id AS "attachmentId", 'salary_advance' AS "entityType", sa.id AS "entityId",
+             'ADV-' || substr(sa.id::text, 1, 8) AS "documentNumber",
+             sa.advance_date::text AS "documentDate",
+             e.full_name AS party, sa.amount::text AS amount,
+             NULL::uuid AS "projectId", NULL::text AS "projectName",
+             NULL::uuid AS "siteId", NULL::text AS "siteName",
+             a.file_name AS "fileName", a.mime_type AS "mimeType",
+             (a.mime_type LIKE 'image/%') AS thumbnail
+        FROM attachments a
+        JOIN salary_advances sa ON sa.id = a.entity_id
+        LEFT JOIN employees e ON e.id = sa.employee_id
+       WHERE a.company_id = $1 AND a.entity_type = 'salary_advance'
+         ${qCond ? `AND (e.full_name ILIKE ${qCond} OR sa.reason ILIKE ${qCond})` : ''}
+         ${common.replaceAll('doc_date', 'sa.advance_date').replaceAll('amount', 'sa.amount').replaceAll('project_id', 'NULL').replaceAll('site_id', 'NULL')}`);
   }
 
   if (branches.length === 0) {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, Link2, X, Zap } from 'lucide-react';
+import { Check, Copy, Link2, Paperclip, X, Zap } from 'lucide-react';
 import { getActiveCompany } from '../../api/companies';
 import {
   approveCashRequirement,
@@ -13,9 +13,11 @@ import type { CashRequirement } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
+import { EntityAttachmentsDialog } from '../../components/EntityAttachmentsDialog';
 import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusChip } from '../../components/StatusChip';
+import { YearFilter } from '../../components/YearFilter';
 import { useToast } from '../../components/Toast';
 import { formatDate } from '../../lib/dates';
 
@@ -34,17 +36,20 @@ export function CashRequirementsPage() {
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
   const [statusFilter, setStatusFilter] = useState('');
+  const [year, setYear] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirmApprove, setConfirmApprove] = useState<CashRequirement | null>(null);
   const [confirmReject, setConfirmReject] = useState<CashRequirement | null>(null);
   const [confirmConvert, setConfirmConvert] = useState<CashRequirement | null>(null);
+  const [attTarget, setAttTarget] = useState<CashRequirement | null>(null);
   const [busy, setBusy] = useState(false);
 
   const query = useQuery({
-    queryKey: ['cash-requirements', companyId, statusFilter],
+    queryKey: ['cash-requirements', companyId, statusFilter, year],
     queryFn: () =>
       listCashRequirements({
         status: statusFilter || undefined,
+        year: year ?? undefined,
         limit: 200,
       }),
     enabled: !!companyId,
@@ -222,11 +227,18 @@ export function CashRequirementsPage() {
     {
       key: 'actions',
       header: '',
-      render: (r) => {
-        if (!canApprove) return null;
-        if (r.status === 'pending') {
-          return (
-            <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+      render: (r) => (
+        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            onClick={() => setAttTarget(r)}
+            className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-[#1E5AA8] border border-[#BFDBFE] hover:bg-blue-50 rounded-[6px]"
+          >
+            <Paperclip className="w-3.5 h-3.5" />
+            Files
+          </button>
+          {canApprove && r.status === 'pending' ? (
+            <>
               <button
                 type="button"
                 onClick={() => setConfirmApprove(r)}
@@ -243,26 +255,20 @@ export function CashRequirementsPage() {
                 <X className="w-3.5 h-3.5" />
                 Reject
               </button>
-            </div>
-          );
-        }
-        if (r.status === 'approved') {
-          return (
+            </>
+          ) : null}
+          {canApprove && r.status === 'approved' ? (
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setConfirmConvert(r);
-              }}
+              onClick={() => setConfirmConvert(r)}
               className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium text-white bg-[#1E5AA8] hover:bg-blue-700 rounded-[6px]"
             >
               <Zap className="w-3.5 h-3.5" />
               Convert
             </button>
-          );
-        }
-        return null;
-      },
+          ) : null}
+        </div>
+      ),
     },
   ];
 
@@ -306,7 +312,7 @@ export function CashRequirementsPage() {
         )}
       </div>
 
-      <div className="flex items-center gap-2 mb-4">
+      <div className="flex items-center gap-2 mb-4 flex-wrap">
         {STATUS_FILTERS.map((f) => (
           <button
             key={f.value}
@@ -321,6 +327,9 @@ export function CashRequirementsPage() {
             {f.label}
           </button>
         ))}
+        <div className="ml-auto">
+          <YearFilter value={year} onChange={setYear} />
+        </div>
       </div>
 
       <DataTable
@@ -373,6 +382,16 @@ export function CashRequirementsPage() {
         onConfirm={handleConvert}
         onCancel={() => setConfirmConvert(null)}
       />
+
+      {attTarget && (
+        <EntityAttachmentsDialog
+          open
+          onClose={() => setAttTarget(null)}
+          entityType="cash_requirement"
+          entityId={attTarget.id}
+          title={`Cash request ${attTarget.requirementNo}`}
+        />
+      )}
     </div>
   );
 }

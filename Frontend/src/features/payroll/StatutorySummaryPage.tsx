@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Printer } from 'lucide-react';
 import { listPayrollRuns } from '../../api/payroll';
@@ -8,14 +9,17 @@ import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { PrintLetterhead } from '../../components/PrintLetterhead';
 import { Skeleton } from '../../components/Skeleton';
+import { FilterBar } from '../../components/FilterBar';
+import { YearFilter } from '../../components/YearFilter';
 import { addMoney, formatTZS, sumMoney } from '../../lib/money';
 
 export function StatutorySummaryPage() {
   const { companyId } = useAuth();
+  const [year, setYear] = useState<number | null>(null);
 
   const { data: runs = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['payroll-runs', companyId],
-    queryFn: () => listPayrollRuns(companyId || 'comp-mlima'),
+    queryKey: ['payroll-runs', companyId, year],
+    queryFn: () => listPayrollRuns(companyId || 'comp-mlima', year ?? undefined),
     enabled: !!companyId,
   });
 
@@ -28,6 +32,8 @@ export function StatutorySummaryPage() {
 
   return (
     <div className="print-container">
+      <FilterBar rightSlot={<YearFilter value={year} onChange={setYear} />} />
+
       <PrintLetterhead documentTitle={`STATUTORY PAYROLL SUMMARY — ${latest?.periodLabel ?? ''}`} />
       <PageHeader
         title="Statutory Summary"

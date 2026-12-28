@@ -9,6 +9,8 @@ import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusChip } from '../../components/StatusChip';
+import { FilterBar } from '../../components/FilterBar';
+import { YearFilter } from '../../components/YearFilter';
 import { useToast } from '../../components/Toast';
 import { formatDate } from '../../lib/dates';
 
@@ -18,10 +20,11 @@ export function PayrollRunsListPage() {
   const qc = useQueryClient();
   const { pushToast } = useToast();
   const [creating, setCreating] = useState(false);
+  const [year, setYear] = useState<number | null>(null);
 
   const { data: runs = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['payroll-runs', companyId],
-    queryFn: () => listPayrollRuns(companyId || 'comp-mlima'),
+    queryKey: ['payroll-runs', companyId, year],
+    queryFn: () => listPayrollRuns(companyId || 'comp-mlima', year ?? undefined),
     enabled: !!companyId,
   });
 
@@ -73,6 +76,10 @@ export function PayrollRunsListPage() {
           ) : undefined
         }
       />
+
+      <FilterBar>
+        <YearFilter value={year} onChange={setYear} />
+      </FilterBar>
 
       <DataTable
         rows={runs}

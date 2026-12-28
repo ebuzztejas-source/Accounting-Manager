@@ -15,7 +15,7 @@ export interface ReceiptFilterParams {
   siteId?: string;
   minAmount?: string;
   maxAmount?: string;
-  documentType?: 'all' | 'bill' | 'expense' | 'cash_voucher';
+  documentType?: 'all' | ReceiptLibraryItem['documentType'];
 }
 
 export async function listReceipts(params: ReceiptFilterParams): Promise<ReceiptLibraryItem[]> {

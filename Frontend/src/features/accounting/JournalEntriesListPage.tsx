@@ -10,21 +10,24 @@ import { FilterBar } from '../../components/FilterBar';
 import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusChip } from '../../components/StatusChip';
-import { formatDate } from '../../lib/dates';
+import { formatDate, yearRange } from '../../lib/dates';
 import { useListNewShortcut } from '../../lib/useListNewShortcut';
+import { YearFilter } from '../../components/YearFilter';
 
 export function JournalEntriesListPage() {
   const { companyId, can } = useAuth();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
+  const [year, setYear] = useState<number | null>(null);
+  const dateRange = year ? yearRange(year) : {};
 
   const goNew = useCallback(() => navigate('/accounting/journal/new'), [navigate]);
   useListNewShortcut(goNew, can('edit_journal'));
 
   const { data: rows = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['journals', companyId, status, search],
-    queryFn: () => listJournalEntries(companyId || 'comp-mlima', { status, search }),
+    queryKey: ['journals', companyId, status, search, year],
+    queryFn: () => listJournalEntries(companyId || 'comp-mlima', { status, search, ...dateRange }),
     enabled: !!companyId,
   });
 
@@ -96,6 +99,7 @@ export function JournalEntriesListPage() {
           <option value="posted">Posted</option>
           <option value="void">Cancelled / Reversed</option>
         </select>
+        <YearFilter value={year} onChange={setYear} />
       </FilterBar>
 
       <DataTable

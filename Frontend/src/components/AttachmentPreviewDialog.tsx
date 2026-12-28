@@ -38,6 +38,14 @@ export function AttachmentPreviewDialog({
     setName(attachment?.fileName ?? '');
     setConfirmDelete(false);
     if (!attachment) return;
+    // Not-yet-uploaded file: preview the local File directly — there is no
+    // server-side attachment id to resolve a download URL for.
+    if (attachment.file) {
+      setLoading(false);
+      const objectUrl = URL.createObjectURL(attachment.file);
+      setUrl(objectUrl);
+      return () => URL.revokeObjectURL(objectUrl);
+    }
     let cancelled = false;
     setLoading(true);
     getAttachmentDownloadUrl(attachment.id)

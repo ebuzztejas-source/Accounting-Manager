@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CreditCard, Download, Printer, Trash2 } from 'lucide-react';
-import { getAttachmentDownloadUrl, listEntityAttachments } from '../../api/attachments';
+import { CreditCard, Download, Paperclip, Printer, Trash2 } from 'lucide-react';
+import { deleteAttachment, getAttachmentDownloadUrl, listEntityAttachments } from '../../api/attachments';
 import { deleteInvoice, getInvoice, saveInvoice, voidInvoice } from '../../api/sales';
 import { openDocumentPdf } from '../../api/exports';
 import { isModuleMocked } from '../../api/client';
@@ -10,6 +10,7 @@ import type { AttachmentItem, Invoice, LineItem } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { AttachmentDropzone } from '../../components/AttachmentDropzone';
 import { AttachmentPreviewDialog } from '../../components/AttachmentPreviewDialog';
+import { EntityAttachmentsDialog } from '../../components/EntityAttachmentsDialog';
 import { useAttachmentActions } from '../../components/useAttachmentActions';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ContactPicker } from '../../components/ContactPicker';
@@ -57,13 +58,15 @@ export function InvoiceEditorPage() {
   const [lineItems, setLineItems] = useState<LineItem[]>([createEmptyLineItem()]);
   const [notes, setNotes] = useState('');
   const [terms, setTerms] = useState('Payment due within 30 days via EFT/TISS.');
-  const [attachment, setAttachment] = useState<AttachmentItem | null>(null);
+  const [attachmentInvoice, setAttachmentInvoice] = useState<AttachmentItem | null>(null);
+  const [attachmentEfd, setAttachmentEfd] = useState<AttachmentItem | null>(null);
   const [dirty, setDirty] = useState(false);
   const [formError, setFormError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [confirmPostOpen, setConfirmPostOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
 
   const { data: serverAttachments = [] } = useQuery({
     queryKey: ['attachments', 'invoice', id],
@@ -86,21 +89,37 @@ export function InvoiceEditorPage() {
       setLineItems(existing.lineItems.length > 0 ? existing.lineItems : [createEmptyLineItem()]);
       setNotes(existing.notes);
       setTerms(existing.terms);
-      setAttachment(existing.attachments[0] ?? null);
+      setAttachmentInvoice(existing.attachments[0] ?? null);
       setDirty(false);
     }
   }, [existing]);
 
   useEffect(() => {
-    if (!existing || attachment || serverAttachments.length === 0) return;
-    const first = serverAttachments[0];
-    setAttachment(first);
-    if (first.mimeType.startsWith('image/')) {
-      getAttachmentDownloadUrl(first.id)
-        .then((url) => setAttachment((prev) => (prev?.id === first.id ? { ...prev, previewUrl: url } : prev)))
+    if (!existing || serverAttachments.length === 0) return;
+    setAttachmentInvoice((prev) =>
+      prev ?? serverAttachments.find((a) => a.category !== 'efd') ?? null
+    );
+    setAttachmentEfd((prev) => prev ?? serverAttachments.find((a) => a.category === 'efd') ?? null);
+    for (const item of serverAttachments) {
+      if (!item.mimeType.startsWith('image/')) continue;
+      getAttachmentDownloadUrl(item.id)
+        .then((url) => {
+          setAttachmentInvoice((prev) => (prev?.id === item.id ? { ...prev, previewUrl: url } : prev));
+          setAttachmentEfd((prev) => (prev?.id === item.id ? { ...prev, previewUrl: url } : prev));
+        })
         .catch(() => undefined);
     }
-  }, [existing, attachment, serverAttachments]);
+  }, [existing, serverAttachments]);
+
+  const slotChange =
+    (category: 'invoice' | 'efd', prev: AttachmentItem | null, setItem: (a: AttachmentItem | null) => void) =>
+    (a: AttachmentItem | null) => {
+      if (prev && !prev.file && a?.file) {
+        void deleteAttachment(prev.id).catch(() => undefined);
+      }
+      setItem(a ? { ...a, category: a.category ?? category } : null);
+      setDirty(true);
+    };
 
   const subtotal = useMemo(() => sumMoney(lineItems.map((l) => l.lineSubtotal)), [lineItems]);
   const vatTotal = useMemo(() => sumMoney(lineItems.map((l) => l.vatAmount)), [lineItems]);
@@ -136,7 +155,9 @@ export function InvoiceEditorPage() {
         lineItems,
         notes,
         terms,
-        attachments: attachment ? [attachment] : [],
+        attachments: [attachmentInvoice, attachmentEfd].filter(
+          (a): a is AttachmentItem => a !== null
+        ),
         postNow,
       });
       setDirty(false);
@@ -252,6 +273,17 @@ export function InvoiceEditorPage() {
               <Download className="w-4 h-4" />
               Download PDF
             </button>
+            {existing && (
+              <button
+                type="button"
+                onClick={() => setDocsOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-sm font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:bg-slate-50 rounded-[6px]"
+              >
+                <Paperclip className="w-4 h-4" />
+                Documents
+                {serverAttachments.length > 0 ? ` (${serverAttachments.length})` : ''}
+              </button>
+            )}
             {existing && Number(existing.balanceDue) > 0 && existing.status !== 'draft' && existing.status !== 'void' && can('post_document') && (
               <button
                 type="button"
@@ -438,17 +470,23 @@ export function InvoiceEditorPage() {
                   className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-[6px]"
                 />
               </div>
-              <div className="no-print">
+              <div className="no-print grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <AttachmentDropzone
-                  label="Signed Certificate / Supporting Docs"
-                  value={attachment}
+                  label="Invoice"
+                  value={attachmentInvoice}
                   readOnly={isLocked}
                   onPreviewItem={attActions.setPreview}
                   onRemoveItem={attActions.removeItem}
-                  onChange={(a) => {
-                    setAttachment(a);
-                    setDirty(true);
-                  }}
+                  onChange={slotChange('invoice', attachmentInvoice, setAttachmentInvoice)}
+                />
+                <AttachmentDropzone
+                  label="EFD"
+                  value={attachmentEfd}
+                  readOnly={isLocked}
+                  helperText="Electronic Fiscal Device receipt"
+                  onPreviewItem={attActions.setPreview}
+                  onRemoveItem={attActions.removeItem}
+                  onChange={slotChange('efd', attachmentEfd, setAttachmentEfd)}
                 />
               </div>
             </div>
@@ -505,6 +543,16 @@ export function InvoiceEditorPage() {
         onRename={attActions.rename}
         onDelete={attActions.remove}
       />
+
+      {existing ? (
+        <EntityAttachmentsDialog
+          open={docsOpen}
+          onClose={() => setDocsOpen(false)}
+          entityType="invoice"
+          entityId={existing.id}
+          title={`Documents — ${existing.number}`}
+        />
+      ) : null}
     </div>
   );
 }

@@ -12,12 +12,14 @@ import { PageHeader } from '../../components/PageHeader';
 import { StatusChip } from '../../components/StatusChip';
 import { formatDate } from '../../lib/dates';
 import { useListNewShortcut } from '../../lib/useListNewShortcut';
+import { YearFilter } from '../../components/YearFilter';
 
 export function QuotationsListPage() {
   const { companyId, can } = useAuth();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
+  const [year, setYear] = useState<number | null>(null);
   const [extraRows, setExtraRows] = useState<Quotation[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -28,11 +30,11 @@ export function QuotationsListPage() {
   useEffect(() => {
     setExtraRows([]);
     setCursor(null);
-  }, [companyId, search, status]);
+  }, [companyId, search, status, year]);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['quotations', companyId, status, search],
-    queryFn: () => listQuotations({ companyId: companyId || 'comp-mlima', status, search, limit: 15 }),
+    queryKey: ['quotations', companyId, status, search, year],
+    queryFn: () => listQuotations({ companyId: companyId || 'comp-mlima', status, search, year: year ?? undefined, limit: 15 }),
     enabled: !!companyId,
   });
 
@@ -44,7 +46,7 @@ export function QuotationsListPage() {
     if (!nextCursor || !companyId) return;
     setLoadingMore(true);
     try {
-      const res = await listQuotations({ companyId, status, search, cursor: nextCursor, limit: 15 });
+      const res = await listQuotations({ companyId, status, search, year: year ?? undefined, cursor: nextCursor, limit: 15 });
       setExtraRows((prev) => [...prev, ...res.items]);
       setCursor(res.meta.nextCursor ?? null);
     } finally {
@@ -132,6 +134,7 @@ export function QuotationsListPage() {
           <option value="posted">Posted</option>
           <option value="void">Cancelled</option>
         </select>
+        <YearFilter value={year} onChange={setYear} />
       </FilterBar>
 
       <DataTable

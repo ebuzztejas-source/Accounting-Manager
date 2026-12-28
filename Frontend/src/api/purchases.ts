@@ -71,16 +71,22 @@ export interface ListBillsParams {
   status?: string;
   search?: string;
   projectId?: string;
+  from?: string;
+  to?: string;
   cursor?: string | null;
   limit?: number;
 }
 
 export async function listBills(params: ListBillsParams): Promise<{ items: Bill[]; meta: PaginationMeta }> {
   const statusParam = params.status && params.status !== 'all' ? `status=${params.status}&` : '';
+  let dateParam = '';
+  if (params.from) dateParam += `&from=${encodeURIComponent(params.from)}`;
+  if (params.to) dateParam += `&to=${encodeURIComponent(params.to)}`;
   const res = await apiRequest<Bill[]>({
     method: 'GET',
     url: `/api/v1/bills?${statusParam}` +
       `&q=${encodeURIComponent(params.search ?? '')}` +
+      dateParam +
       `&limit=${params.limit ?? 50}` +
       (params.cursor ? `&cursor=${encodeURIComponent(params.cursor)}` : ''),
     mapResponse: (data) => (data as BackendBillView[]).map(billViewToBill),
@@ -334,10 +340,10 @@ export async function importBillDraft(row: BillImportRow): Promise<{ id: string;
   return res.data;
 }
 
-export async function listPaymentsMade(companyId: string): Promise<PaymentMade[]> {
+export async function listPaymentsMade(companyId: string, year?: number): Promise<PaymentMade[]> {
   const res = await apiRequest<PaymentMade[]>({
     method: 'GET',
-    url: `/api/v1/payments?direction=paid&limit=100`,
+    url: `/api/v1/payments?direction=paid&limit=100` + (year ? `&year=${year}` : ''),
     mapResponse: (data) => (data as BackendPaymentView[]).map(paymentViewToMade),
     mockHandler: async () => {
       await mockDelay();

@@ -10,8 +10,9 @@ import { FilterBar } from '../../components/FilterBar';
 import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusChip } from '../../components/StatusChip';
-import { formatDate } from '../../lib/dates';
+import { formatDate, yearRange } from '../../lib/dates';
 import { useListNewShortcut } from '../../lib/useListNewShortcut';
+import { YearFilter } from '../../components/YearFilter';
 
 export function ExpensesListPage() {
   const { companyId, can } = useAuth();
@@ -19,9 +20,11 @@ export function ExpensesListPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [vatTreatment, setVatTreatment] = useState('all');
+  const [year, setYear] = useState<number | null>(null);
   const [extraRows, setExtraRows] = useState<Expense[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const dateRange = year ? yearRange(year) : {};
 
   const goNew = useCallback(() => navigate('/expenses/new'), [navigate]);
   useListNewShortcut(goNew, can('create_document'));
@@ -29,11 +32,11 @@ export function ExpensesListPage() {
   useEffect(() => {
     setExtraRows([]);
     setCursor(null);
-  }, [companyId, search, status, vatTreatment]);
+  }, [companyId, search, status, vatTreatment, year]);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['expenses', companyId, status, vatTreatment, search],
-    queryFn: () => listExpenses({ companyId: companyId || 'comp-mlima', status, vatTreatment, search, limit: 15 }),
+    queryKey: ['expenses', companyId, status, vatTreatment, search, year],
+    queryFn: () => listExpenses({ companyId: companyId || 'comp-mlima', status, vatTreatment, search, ...dateRange, limit: 15 }),
     enabled: !!companyId,
   });
 
@@ -45,7 +48,7 @@ export function ExpensesListPage() {
     if (!nextCursor || !companyId) return;
     setLoadingMore(true);
     try {
-      const res = await listExpenses({ companyId, status, vatTreatment, search, cursor: nextCursor, limit: 15 });
+      const res = await listExpenses({ companyId, status, vatTreatment, search, ...dateRange, cursor: nextCursor, limit: 15 });
       setExtraRows((prev) => [...prev, ...res.items]);
       setCursor(res.meta.nextCursor ?? null);
     } finally {
@@ -161,6 +164,7 @@ export function ExpensesListPage() {
           <option value="exempt">Exempt</option>
           <option value="non_creditable">Non-creditable VAT</option>
         </select>
+        <YearFilter value={year} onChange={setYear} />
       </FilterBar>
 
       <DataTable

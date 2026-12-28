@@ -4,6 +4,13 @@ export interface RegisterRow {
   chk: boolean;
   date: string;
   site: string;
+  /** Linked project/site (dropdown-driven; `site` keeps the display name). */
+  projectId?: string;
+  projectName?: string;
+  siteId?: string;
+  siteName?: string;
+  /** Set after the row has been converted into an expense draft. */
+  expenseId?: string;
   by: string;
   time: string;
   det: string;

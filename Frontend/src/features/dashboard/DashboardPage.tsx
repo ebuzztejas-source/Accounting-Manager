@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -21,15 +22,17 @@ import { ChartCard } from '../../components/ChartCard';
 import { KpiCard } from '../../components/KpiCard';
 import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
+import { FilterBar } from '../../components/FilterBar';
+import { YearFilter } from '../../components/YearFilter';
 import { Skeleton, TableSkeleton } from '../../components/Skeleton';
 import { StatusChip } from '../../components/StatusChip';
 import { formatDate } from '../../lib/dates';
 import { formatTZS } from '../../lib/money';
 
-function useWidget(companyId: string | null, widget: DashboardWidget) {
+function useWidget(companyId: string | null, widget: DashboardWidget, year?: number) {
   return useQuery({
-    queryKey: ['dashboard-widget', companyId, widget],
-    queryFn: () => getDashboardWidget(companyId || 'comp-mlima', widget),
+    queryKey: ['dashboard-widget', companyId, widget, year ?? 'all'],
+    queryFn: () => getDashboardWidget(companyId || 'comp-mlima', widget, year),
     enabled: !!companyId,
     retry: 1,
   });
@@ -63,8 +66,9 @@ function WidgetError({ query, label }: { query: UseQueryResult<DashboardWidgetDa
 export function DashboardPage() {
   const { companyId, can } = useAuth();
   const navigate = useNavigate();
+  const [year, setYear] = useState<number | null>(null);
 
-  const plQuery = useWidget(companyId, 'pl');
+  const plQuery = useWidget(companyId, 'pl', year ?? undefined);
   const balancesQuery = useWidget(companyId, 'balances');
   const cashQuery = useWidget(companyId, 'cash');
   const overviewQuery = useWidget(companyId, 'overview');
@@ -95,6 +99,8 @@ export function DashboardPage() {
         }
       />
 
+      <FilterBar rightSlot={<YearFilter value={year} onChange={setYear} />} />
+
       {/* KPI row — each group loads independently */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
         {plQuery.isLoading ? (
@@ -108,9 +114,13 @@ export function DashboardPage() {
           </div>
         ) : pl ? (
           <>
-            <KpiCard label="Sales this month" value={pl.salesThisMonth} previousValue={pl.salesLastMonth} />
             <KpiCard
-              label="Expenses this month"
+              label={year ? `Sales ${year}` : 'Sales this month'}
+              value={pl.salesThisMonth}
+              previousValue={pl.salesLastMonth}
+            />
+            <KpiCard
+              label={year ? `Expenses ${year}` : 'Expenses this month'}
               value={pl.expensesThisMonth}
               previousValue={pl.expensesLastMonth}
               invertTrendColor

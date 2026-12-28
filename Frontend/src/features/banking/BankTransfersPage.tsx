@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Paperclip, Plus } from 'lucide-react';
 import { createBankTransfer, listBankAccounts, listBankTransfers, voidBankTransfer } from '../../api/banking';
 import { listAccounts } from '../../api/accounting';
 import type { BankTransfer } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
+import { EntityAttachmentsDialog } from '../../components/EntityAttachmentsDialog';
 import { DatePicker } from '../../components/DatePicker';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { MoneyCell } from '../../components/MoneyCell';
@@ -14,6 +15,8 @@ import { MoneyInput } from '../../components/MoneyInput';
 import { PageHeader } from '../../components/PageHeader';
 import { ReasonDialog } from '../../components/ReasonDialog';
 import { StatusChip } from '../../components/StatusChip';
+import { FilterBar } from '../../components/FilterBar';
+import { YearFilter } from '../../components/YearFilter';
 import { useToast } from '../../components/Toast';
 import { formatDate, TODAY_ISO } from '../../lib/dates';
 
@@ -31,8 +34,10 @@ export function BankTransfersPage() {
   const [notes, setNotes] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [voidTarget, setVoidTarget] = useState<BankTransfer | null>(null);
+  const [attTarget, setAttTarget] = useState<BankTransfer | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<unknown>(null);
+  const [year, setYear] = useState<number | null>(null);
 
   const { data: banks = [] } = useQuery({
     queryKey: ['bank-accounts', companyId],
@@ -76,8 +81,8 @@ export function BankTransfersPage() {
   }, [transferOptions, fromId, toId]);
 
   const { data: transfers = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['bank-transfers', companyId],
-    queryFn: () => listBankTransfers(companyId || 'comp-mlima'),
+    queryKey: ['bank-transfers', companyId, year],
+    queryFn: () => listBankTransfers(companyId || 'comp-mlima', year ?? undefined),
     enabled: !!companyId,
   });
 
@@ -239,21 +244,35 @@ export function BankTransfersPage() {
         </div>
       )}
 
+      <FilterBar>
+        <YearFilter value={year} onChange={setYear} />
+      </FilterBar>
+
       <DataTable
         rows={transfers}
         columns={columns}
         getRowKey={(r) => r.id}
-        rowActions={(r) =>
-          (r.status ?? 'posted') !== 'void' && can('void_document') ? (
+        rowActions={(r) => (
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setVoidTarget(r)}
-              className="text-xs font-medium text-[#B91C1C] hover:underline"
+              onClick={() => setAttTarget(r)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#1E5AA8] hover:underline"
             >
-              Cancel
+              <Paperclip className="w-3.5 h-3.5" />
+              Files
             </button>
-          ) : null
-        }
+            {(r.status ?? 'posted') !== 'void' && can('void_document') ? (
+              <button
+                type="button"
+                onClick={() => setVoidTarget(r)}
+                className="text-xs font-medium text-[#B91C1C] hover:underline"
+              >
+                Cancel
+              </button>
+            ) : null}
+          </div>
+        )}
         loading={isLoading}
         error={error}
         onRetry={() => refetch()}
@@ -279,6 +298,16 @@ export function BankTransfersPage() {
         onConfirm={handleVoid}
         onCancel={() => setVoidTarget(null)}
       />
+
+      {attTarget && (
+        <EntityAttachmentsDialog
+          open
+          onClose={() => setAttTarget(null)}
+          entityType="bank_transfer"
+          entityId={attTarget.id}
+          title={`Transfer ${attTarget.number}`}
+        />
+      )}
     </div>
   );
 }

@@ -32,7 +32,7 @@ export function ReceiptsLibraryPage() {
   const [siteId, setSiteId] = useState('');
   const [minAmount, setMinAmount] = useState('0.00');
   const [maxAmount, setMaxAmount] = useState('0.00');
-  const [documentType, setDocumentType] = useState<'all' | 'bill' | 'expense' | 'cash_voucher'>('all');
+  const [documentType, setDocumentType] = useState<'all' | ReceiptLibraryItem['documentType']>('all');
 
   const [selected, setSelected] = useState<ReceiptLibraryItem | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -71,7 +71,9 @@ export function ReceiptsLibraryPage() {
   const openDocument = (item: ReceiptLibraryItem) => {
     if (item.documentType === 'bill') navigate(`/purchases/bills/${item.documentId}`);
     else if (item.documentType === 'expense') navigate(`/expenses/${item.documentId}`);
-    else navigate(`/cash-vouchers/${item.documentId}`);
+    else if (item.documentType === 'cash_voucher') navigate(`/cash-vouchers/${item.documentId}`);
+    else if (item.documentType === 'payroll_run') navigate(`/payroll/runs/${item.documentId}`);
+    else setSelected(item);
   };
 
   const columns: DataTableColumn<ReceiptLibraryItem>[] = [
@@ -216,6 +218,11 @@ export function ReceiptsLibraryPage() {
           <option value="bill">Bills</option>
           <option value="expense">Expenses</option>
           <option value="cash_voucher">Cash Vouchers</option>
+          <option value="payment">Payments</option>
+          <option value="bank_transfer">Bank Transfers</option>
+          <option value="payroll_run">Payroll Runs</option>
+          <option value="cash_requirement">Cash Requirements</option>
+          <option value="salary_advance">Salary Advances</option>
         </select>
       </FilterBar>
 

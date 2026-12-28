@@ -18,7 +18,8 @@ import { PrintLetterhead } from '../../components/PrintLetterhead';
 import { TableSkeleton } from '../../components/Skeleton';
 import { useToast } from '../../components/Toast';
 import { downloadCsv } from '../../lib/csv';
-import { formatDate, TODAY_ISO } from '../../lib/dates';
+import { formatDate, TODAY_ISO, yearRange } from '../../lib/dates';
+import { YearFilter } from '../../components/YearFilter';
 
 const REPORT_KEYS: Array<{ key: ReportKey; label: string }> = [
   { key: 'profit-and-loss', label: 'Profit and Loss' },
@@ -284,6 +285,29 @@ export function ReportViewerPage() {
                 Custom range
               </option>
             </select>
+          </div>
+
+          <div>
+            <label htmlFor="report-year" className="sr-only">
+              Year
+            </label>
+            <YearFilter
+              value={
+                /^\d{4}-01-01$/.test(from) &&
+                from.slice(0, 4) === to.slice(0, 4) &&
+                to.endsWith('-12-31')
+                  ? Number(from.slice(0, 4))
+                  : null
+              }
+              onChange={(y) => {
+                if (!y) return;
+                const r = yearRange(y);
+                const next = new URLSearchParams(searchParams);
+                next.set('from', r.from);
+                next.set('to', r.to);
+                setSearchParams(next);
+              }}
+            />
           </div>
 
           <div>

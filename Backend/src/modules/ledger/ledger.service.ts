@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js';
 import { AppError } from '../../errors.js';
-import { query, withTx } from '../../db.js';
+import { query, withTx, type Queryable } from '../../db.js';
 import { decodeCursor, encodeCursor, parseLimit } from '../../pagination.js';
 import { runIdempotent } from '../../idempotency.js';
 import {
@@ -432,12 +432,50 @@ export async function reverseJournalEntry(
   );
 }
 
+/** Removes every opening-balance entry: drafts are deleted, posted entries are reversed. */
+async function clearOpeningEntries(
+  client: Queryable,
+  companyId: string,
+  reversalDate: string,
+  userId: string | null,
+): Promise<number> {
+  const existing = await query<{ id: string; status: string }>(
+    `SELECT id, status FROM journal_entries
+      WHERE company_id = $1 AND source_type = 'opening'
+      ORDER BY created_at, id`,
+    [companyId],
+    client,
+  );
+  let cleared = 0;
+  for (const entry of existing.rows) {
+    if (entry.status === 'draft') {
+      await query(
+        `DELETE FROM attachments WHERE company_id = $1 AND entity_type = 'journal_entry' AND entity_id = $2`,
+        [companyId, entry.id],
+        client,
+      );
+      await query(`DELETE FROM journal_lines WHERE entry_id = $1`, [entry.id], client);
+      await query(`DELETE FROM journal_entries WHERE id = $1`, [entry.id], client);
+      cleared += 1;
+    } else if (entry.status === 'posted') {
+      await reverseJournal(client, entry.id, {
+        date: reversalDate,
+        reason: 'Opening balances replaced',
+        userId,
+      });
+      cleared += 1;
+    }
+  }
+  return cleared;
+}
+
 export async function postOpeningBalances(
   companyId: string,
   body: Record<string, unknown>,
   metadata: RequestMetadata & { actorUserId: string },
 ): Promise<PostedEntry & Record<string, unknown>> {
   const date = parseDate(body.date, 'date');
+  const replace = body.replace === true;
   const requestedStatus = body.status === undefined ? 'posted' : body.status;
   if (requestedStatus !== 'draft' && requestedStatus !== 'posted') {
     throw new AppError('VALIDATION_ERROR', 'status must be draft or posted.', {
@@ -497,6 +535,9 @@ export async function postOpeningBalances(
   return withTx(
     { requestId: metadata.requestId, userId: metadata.actorUserId },
     async (client) => {
+      if (replace) {
+        await clearOpeningEntries(client, companyId, date, metadata.actorUserId);
+      }
       const posted = await postJournal(client, {
         companyId,
         date,
@@ -508,6 +549,29 @@ export async function postOpeningBalances(
       });
       const detail = await getJournalEntry(companyId, posted.entryId, client);
       return { ...detail, ...posted };
+    },
+  );
+}
+
+export async function deleteOpeningBalances(
+  companyId: string,
+  body: Record<string, unknown>,
+  metadata: RequestMetadata & { actorUserId: string },
+): Promise<{ cleared: number }> {
+  const date =
+    body.date !== undefined && body.date !== null && body.date !== ''
+      ? parseDate(body.date, 'date', true)!
+      : new Date().toISOString().slice(0, 10);
+  return withTx(
+    { requestId: metadata.requestId, userId: metadata.actorUserId },
+    async (client) => {
+      const cleared = await clearOpeningEntries(client, companyId, date, metadata.actorUserId);
+      if (cleared === 0) {
+        throw new AppError('NOT_FOUND', 'No opening balances were found to remove.', {
+          layer: 'repository/SQL',
+        });
+      }
+      return { cleared };
     },
   );
 }

@@ -363,3 +363,39 @@ export async function accountBalance(
   const balance = new Decimal(debit).minus(credit).toFixed(2);
   return { accountId, asOf, debit, credit, balance };
 }
+
+export interface AccountContactBalance {
+  contactId: string;
+  name: string;
+  type: string;
+  debit: string;
+  credit: string;
+}
+
+/** Per-contact debit/credit totals on one account — powers creditor/debtor sub-rows (AP, AR). */
+export async function accountContactBalances(
+  companyId: string,
+  accountId: string,
+): Promise<AccountContactBalance[]> {
+  requireUuid(accountId);
+  const account = await query<{ id: string }>(
+    `SELECT id FROM accounts WHERE id = $1 AND company_id = $2`,
+    [accountId, companyId],
+  );
+  if (!account.rows[0]) {
+    throw new AppError('NOT_FOUND', 'The account was not found.', { layer: 'repository/SQL' });
+  }
+  const result = await query<AccountContactBalance>(
+    `SELECT c.id AS "contactId", c.name, c.type,
+            COALESCE(SUM(l.debit) FILTER (WHERE e.status = 'posted'), 0)::numeric(18,2)::text AS debit,
+            COALESCE(SUM(l.credit) FILTER (WHERE e.status = 'posted'), 0)::numeric(18,2)::text AS credit
+       FROM contacts c
+       LEFT JOIN journal_lines l ON l.contact_id = c.id AND l.account_id = $2
+       LEFT JOIN journal_entries e ON e.id = l.entry_id
+      WHERE c.company_id = $1 AND c.is_active = true
+      GROUP BY c.id, c.name, c.type
+      ORDER BY c.name`,
+    [companyId, accountId],
+  );
+  return result.rows;
+}

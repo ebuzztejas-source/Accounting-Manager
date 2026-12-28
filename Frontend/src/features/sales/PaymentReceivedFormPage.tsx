@@ -3,8 +3,11 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { listBankAccounts } from '../../api/banking';
 import { listInvoices, recordPaymentReceived } from '../../api/sales';
-import type { PaymentAllocation } from '../../api/types';
+import { uploadPendingReceipt } from '../../api/attachments';
+import type { AttachmentItem, PaymentAllocation } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
+import { AttachmentDropzone } from '../../components/AttachmentDropzone';
+import { BankAccountPicker } from '../../components/BankAccountPicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ContactPicker } from '../../components/ContactPicker';
 import { DatePicker } from '../../components/DatePicker';
@@ -34,6 +37,7 @@ export function PaymentReceivedFormPage() {
   const [amount, setAmount] = useState('0.00');
   const [allocMap, setAllocMap] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
+  const [attachment, setAttachment] = useState<AttachmentItem | null>(null);
   const [dirty, setDirty] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -130,6 +134,11 @@ export function PaymentReceivedFormPage() {
         allocations,
         notes,
       });
+      if (saved?.id && attachment?.file) {
+        await uploadPendingReceipt('payment', saved.id, attachment).catch(() =>
+          pushToast({ title: 'Payment saved', message: 'Document upload failed — attach it from the payments list.', variant: 'warning' }),
+        );
+      }
       setDirty(false);
       await qc.invalidateQueries({ queryKey: ['payments-received'] });
       await qc.invalidateQueries({ queryKey: ['invoices'] });
@@ -190,26 +199,16 @@ export function PaymentReceivedFormPage() {
             setDirty(true);
           }}
         />
-        <div>
-          <label htmlFor="pay-bank" className="block text-xs font-medium text-[#0F172A] mb-1">
-            Deposit To Account *
-          </label>
-          <select
-            id="pay-bank"
-            value={bankAccountId}
-            onChange={(e) => {
-              setBankAccountId(e.target.value);
-              setDirty(true);
-            }}
-            className="w-full h-9 px-2.5 text-sm bg-white border border-[#E2E8F0] rounded-[6px]"
-          >
-            {banks.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name} ({b.accountNumber})
-              </option>
-            ))}
-          </select>
-        </div>
+        <BankAccountPicker
+          id="pay-bank"
+          label="Deposit To Account"
+          required
+          value={bankAccountId}
+          onChange={(v) => {
+            setBankAccountId(v);
+            setDirty(true);
+          }}
+        />
 
         <div>
           <label htmlFor="pay-method" className="block text-xs font-medium text-[#0F172A] mb-1">
@@ -326,6 +325,17 @@ export function PaymentReceivedFormPage() {
       </div>
 
       <div className="card-surface p-4">
+        <AttachmentDropzone
+          label="Supporting Document (receipt / remittance / cheque scan)"
+          value={attachment}
+          onChange={(a) => {
+            setAttachment(a);
+            setDirty(true);
+          }}
+        />
+      </div>
+
+      <div className="card-surface p-4 mt-4">
         <label htmlFor="pay-notes" className="block text-xs font-medium text-[#0F172A] mb-1">
           Notes
         </label>

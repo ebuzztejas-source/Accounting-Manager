@@ -115,8 +115,17 @@ export interface ListExpensesParams {
   search?: string;
   projectId?: string;
   vatTreatment?: string;
+  from?: string;
+  to?: string;
   cursor?: string | null;
   limit?: number;
+}
+
+function dateRangeParams(params: { from?: string; to?: string }): string {
+  let out = '';
+  if (params.from) out += `&from=${encodeURIComponent(params.from)}`;
+  if (params.to) out += `&to=${encodeURIComponent(params.to)}`;
+  return out;
 }
 
 export async function listExpenses(params: ListExpensesParams): Promise<{ items: Expense[]; meta: PaginationMeta }> {
@@ -127,6 +136,7 @@ export async function listExpenses(params: ListExpensesParams): Promise<{ items:
     url: `/api/v1/expenses?${statusParam}` +
       `&q=${encodeURIComponent(params.search ?? '')}` +
       vatParam +
+      dateRangeParams(params) +
       `&limit=${params.limit ?? 50}` +
       (params.cursor ? `&cursor=${encodeURIComponent(params.cursor)}` : ''),
     mapResponse: (data) => (data as BackendExpenseView[]).map(expenseViewToExpense),
@@ -290,6 +300,7 @@ export async function listCashVouchers(params: ListExpensesParams): Promise<{ it
     method: 'GET',
     url: `/api/v1/cash-vouchers?${statusParam}` +
       `&q=${encodeURIComponent(params.search ?? '')}` +
+      dateRangeParams(params) +
       `&limit=${params.limit ?? 50}` +
       (params.cursor ? `&cursor=${encodeURIComponent(params.cursor)}` : ''),
     mapResponse: (data) => (data as BackendVoucherView[]).map(voucherViewToVoucher),

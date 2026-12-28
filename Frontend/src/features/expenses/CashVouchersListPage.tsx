@@ -10,25 +10,28 @@ import { FilterBar } from '../../components/FilterBar';
 import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusChip } from '../../components/StatusChip';
-import { formatDate } from '../../lib/dates';
+import { formatDate, yearRange } from '../../lib/dates';
 import { useListNewShortcut } from '../../lib/useListNewShortcut';
+import { YearFilter } from '../../components/YearFilter';
 
 export function CashVouchersListPage() {
   const { companyId, can } = useAuth();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
+  const [year, setYear] = useState<number | null>(null);
+  const dateRange = year ? yearRange(year) : {};
 
   const goNew = useCallback(() => navigate('/cash-vouchers/new'), [navigate]);
   useListNewShortcut(goNew, can('create_document'));
 
   useEffect(() => {
     // reset on filter change
-  }, [companyId, search, status]);
+  }, [companyId, search, status, year]);
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['cash-vouchers', companyId, status, search],
-    queryFn: () => listCashVouchers({ companyId: companyId || 'comp-mlima', status, search, limit: 50 }),
+    queryKey: ['cash-vouchers', companyId, status, search, year],
+    queryFn: () => listCashVouchers({ companyId: companyId || 'comp-mlima', status, search, ...dateRange, limit: 50 }),
     enabled: !!companyId,
   });
 
@@ -107,6 +110,7 @@ export function CashVouchersListPage() {
           <option value="paid">Paid</option>
           <option value="void">Cancelled</option>
         </select>
+        <YearFilter value={year} onChange={setYear} />
       </FilterBar>
 
       <DataTable

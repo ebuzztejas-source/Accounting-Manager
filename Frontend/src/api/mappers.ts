@@ -143,6 +143,7 @@ export function accountViewToAccount(v: BackendAccountView): Account {
     balance: v.balance ?? '0.00',
     active: v.isActive,
     system: v.isSystem,
+    systemKey: v.systemKey ?? null,
   };
 }
 

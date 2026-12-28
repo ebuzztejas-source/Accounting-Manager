@@ -10,14 +10,16 @@ import { FilterBar } from '../../components/FilterBar';
 import { MoneyCell } from '../../components/MoneyCell';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusChip } from '../../components/StatusChip';
-import { formatDate } from '../../lib/dates';
+import { formatDate, yearRange } from '../../lib/dates';
 import { useListNewShortcut } from '../../lib/useListNewShortcut';
+import { YearFilter } from '../../components/YearFilter';
 
 export function InvoicesListPage() {
   const { companyId, can } = useAuth();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
+  const [year, setYear] = useState<number | null>(null);
   const [extraRows, setExtraRows] = useState<Invoice[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -28,11 +30,12 @@ export function InvoicesListPage() {
   useEffect(() => {
     setExtraRows([]);
     setCursor(null);
-  }, [companyId, search, status]);
+  }, [companyId, search, status, year]);
 
+  const dateRange = year ? yearRange(year) : {};
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['invoices', companyId, status, search],
-    queryFn: () => listInvoices({ companyId: companyId || 'comp-mlima', status, search, limit: 15 }),
+    queryKey: ['invoices', companyId, status, search, year],
+    queryFn: () => listInvoices({ companyId: companyId || 'comp-mlima', status, search, ...dateRange, limit: 15 }),
     enabled: !!companyId,
   });
 
@@ -44,7 +47,7 @@ export function InvoicesListPage() {
     if (!nextCursor || !companyId) return;
     setLoadingMore(true);
     try {
-      const res = await listInvoices({ companyId, status, search, cursor: nextCursor, limit: 15 });
+      const res = await listInvoices({ companyId, status, search, ...dateRange, cursor: nextCursor, limit: 15 });
       setExtraRows((prev) => [...prev, ...res.items]);
       setCursor(res.meta.nextCursor ?? null);
     } finally {
@@ -142,6 +145,7 @@ export function InvoicesListPage() {
           <option value="overdue">Overdue</option>
           <option value="void">Cancelled</option>
         </select>
+        <YearFilter value={year} onChange={setYear} />
       </FilterBar>
 
       <DataTable

@@ -96,6 +96,27 @@ export async function saveAccount(
   return res.data;
 }
 
+export interface AccountContactBalance {
+  contactId: string;
+  name: string;
+  type: string;
+  debit: string;
+  credit: string;
+}
+
+/** GET /accounts/:id/contact-balances — per-contact totals on an account (AP creditors, AR debtors). */
+export async function listAccountContactBalances(accountId: string): Promise<AccountContactBalance[]> {
+  const res = await apiRequest<AccountContactBalance[]>({
+    method: 'GET',
+    url: `/api/v1/accounts/${accountId}/contact-balances`,
+    mockHandler: async () => {
+      await mockDelay();
+      return { data: [] };
+    },
+  });
+  return res.data;
+}
+
 export async function deleteAccount(id: string): Promise<void> {
   await apiRequest<unknown>({
     method: 'DELETE',
@@ -128,6 +149,9 @@ export async function deleteAccount(id: string): Promise<void> {
 export interface ListJournalEntriesParams {
   status?: string;
   search?: string;
+  from?: string;
+  to?: string;
+  sourceType?: string;
 }
 
 export async function listJournalEntries(
@@ -138,6 +162,9 @@ export async function listJournalEntries(
   let cursor: string | null = null;
   const statusParam = params.status && params.status !== 'all' ? `&status=${encodeURIComponent(params.status)}` : '';
   const qParam = params.search?.trim() ? `&q=${encodeURIComponent(params.search.trim())}` : '';
+  const fromParam = params.from ? `&from=${encodeURIComponent(params.from)}` : '';
+  const toParam = params.to ? `&to=${encodeURIComponent(params.to)}` : '';
+  const sourceParam = params.sourceType ? `&sourceType=${encodeURIComponent(params.sourceType)}` : '';
   do {
     const res = await apiRequest<JournalEntry[], Record<string, string>>({
       method: 'GET',
@@ -145,6 +172,9 @@ export async function listJournalEntries(
         `/api/v1/journal-entries?limit=100` +
         statusParam +
         qParam +
+        fromParam +
+        toParam +
+        sourceParam +
         (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
       mapResponse: (data) => {
         const list = Array.isArray(data) ? data : (data as { entries?: BackendJournalEntryView[] }).entries ?? [];
@@ -575,13 +605,15 @@ export async function postOpeningBalances(
   date: string,
   lines: OpeningBalanceLine[],
   status: 'draft' | 'posted' = 'posted',
+  replace = false,
 ): Promise<{ id: string; entryNo: string }> {
-  const res = await apiRequest<{ id: string; entryNo: string }, { date: string; status: string; lines: Array<Record<string, unknown>> }>({
+  const res = await apiRequest<{ id: string; entryNo: string }, { date: string; status: string; replace: boolean; lines: Array<Record<string, unknown>> }>({
     method: 'POST',
     url: '/api/v1/opening-balances',
     body: {
       date,
       status,
+      replace,
       lines: lines.map((l) => {
         const out: Record<string, unknown> = { account: l.accountId };
         if (l.debit && Number(l.debit) > 0) out.debit = l.debit;
@@ -597,6 +629,25 @@ export async function postOpeningBalances(
     mockHandler: async () => {
       await mockDelay();
       return { data: { id: `jrn-${Date.now()}`, entryNo: `OPEN-${Date.now()}` } };
+    },
+  });
+  return res.data;
+}
+
+/** DELETE /opening-balances — removes draft opening entries and reverses posted ones. */
+export async function deleteOpeningBalances(date?: string): Promise<{ cleared: number }> {
+  const res = await apiRequest<{ cleared: number }, { date?: string }>({
+    method: 'DELETE',
+    url: '/api/v1/opening-balances',
+    body: date ? { date } : {},
+    financialDocument: true,
+    mapResponse: (data) => {
+      const d = data as { cleared?: number };
+      return { cleared: d.cleared ?? 0 };
+    },
+    mockHandler: async () => {
+      await mockDelay();
+      return { data: { cleared: 1 } };
     },
   });
   return res.data;

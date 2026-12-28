@@ -492,6 +492,7 @@ export async function listTransfers(
   companyId: string,
   limitInput: unknown,
   cursorInput: unknown,
+  yearInput?: unknown,
 ): Promise<{ transfers: TransferView[]; nextCursor: string | null }> {
   const limit = parseLimit(limitInput);
   const cursorText = typeof cursorInput === 'string' ? cursorInput : undefined;
@@ -501,17 +502,33 @@ export async function listTransfers(
       layer: 'route/validation',
     });
   }
-  const base = `${TRANSFER_VIEW_SQL} WHERE t.company_id = $1`;
-  const result = cursor
-    ? await query<TransferView>(
-      `${base} AND (t.created_at, t.id) < ($3::timestamptz, $4::uuid)
-         ORDER BY t.created_at DESC, t.id DESC LIMIT $2`,
-      [companyId, limit + 1, cursor.createdAt, cursor.id],
-    )
-    : await query<TransferView>(
-      `${base} ORDER BY t.created_at DESC, t.id DESC LIMIT $2`,
-      [companyId, limit + 1],
+  let year: number | null = null;
+  if (yearInput !== undefined && yearInput !== null && yearInput !== '') {
+    year = Number(yearInput);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      throw new AppError('VALIDATION_ERROR', 'year must be a valid year.', {
+        layer: 'route/validation',
+      });
+    }
+  }
+  const conditions = ['t.company_id = $1'];
+  const values: unknown[] = [companyId];
+  if (year) {
+    values.push(year);
+    conditions.push(`EXTRACT(YEAR FROM t.transfer_date) = $${values.length}`);
+  }
+  if (cursor) {
+    values.push(cursor.createdAt, cursor.id);
+    conditions.push(
+      `(t.created_at, t.id) < ($${values.length - 1}::timestamptz, $${values.length}::uuid)`,
     );
+  }
+  values.push(limit + 1);
+  const result = await query<TransferView>(
+    `${TRANSFER_VIEW_SQL} WHERE ${conditions.join(' AND ')}
+       ORDER BY t.created_at DESC, t.id DESC LIMIT $${values.length}`,
+    values,
+  );
   const rows = result.rows;
   const page = rows.slice(0, limit);
   const last = page.at(-1);

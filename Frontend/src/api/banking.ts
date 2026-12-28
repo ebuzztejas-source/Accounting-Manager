@@ -82,13 +82,13 @@ function transferNamesPayload(payload: { fromAccountName?: string; toAccountName
   return names;
 }
 
-export async function listBankTransfers(companyId: string): Promise<BankTransfer[]> {
+export async function listBankTransfers(companyId: string, year?: number): Promise<BankTransfer[]> {
   const all: BankTransfer[] = [];
   let cursor: string | null = null;
   do {
-    const res: ApiResponse<BankTransfer[]> = await apiRequest<BankTransfer[], { cursor?: string; limit?: number }>({
+    const res: ApiResponse<BankTransfer[]> = await apiRequest<BankTransfer[], { cursor?: string; limit?: number; year?: number }>({
       method: 'GET',
-      url: `/api/v1/bank-transfers?limit=100` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
+      url: `/api/v1/bank-transfers?limit=100` + (year ? `&year=${year}` : '') + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''),
       mapResponse: (data) =>
         (data as BackendTransferView[]).map((v) => transferViewToBankTransfer(v)),
       mockHandler: async () => {

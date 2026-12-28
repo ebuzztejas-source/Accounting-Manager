@@ -8,6 +8,7 @@ import {
   contactLedger,
   createJournalEntry,
   deleteJournalEntry,
+  deleteOpeningBalances,
   getJournalEntry,
   listJournalEntries,
   parseJournalQuery,
@@ -105,6 +106,11 @@ export const reverseJournalEntryController = asyncHandler(async (req, res) => {
 export const postOpeningBalancesController = asyncHandler(async (req, res) => {
   const entry = await postOpeningBalances(companyId(req), requestBody(req), metadata(req));
   res.status(201).json({ data: entry, meta: {} });
+});
+
+export const deleteOpeningBalancesController = asyncHandler(async (req, res) => {
+  const result = await deleteOpeningBalances(companyId(req), requestBody(req), metadata(req));
+  res.json({ data: result, meta: {} });
 });
 
 export const accountLedgerController = asyncHandler(async (req, res) => {

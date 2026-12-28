@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Paperclip, Plus } from 'lucide-react';
 import { createAdvance, listAdvances, listEmployees } from '../../api/payroll';
 import type { SalaryAdvance } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { DatePicker } from '../../components/DatePicker';
 import { Drawer } from '../../components/Drawer';
+import { EntityAttachmentsDialog } from '../../components/EntityAttachmentsDialog';
 import { MoneyCell } from '../../components/MoneyCell';
 import { MoneyInput } from '../../components/MoneyInput';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusChip } from '../../components/StatusChip';
+import { FilterBar } from '../../components/FilterBar';
+import { YearFilter } from '../../components/YearFilter';
 import { useToast } from '../../components/Toast';
 import { formatDate, TODAY_ISO } from '../../lib/dates';
 
@@ -26,10 +29,12 @@ export function AdvancesPage() {
   const [recovery, setRecovery] = useState('250000.00');
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
+  const [attTarget, setAttTarget] = useState<SalaryAdvance | null>(null);
+  const [year, setYear] = useState<number | null>(null);
 
   const { data: advances = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['advances', companyId],
-    queryFn: () => listAdvances(companyId || 'comp-mlima'),
+    queryKey: ['advances', companyId, year],
+    queryFn: () => listAdvances(companyId || 'comp-mlima', year ?? undefined),
     enabled: !!companyId,
   });
 
@@ -90,10 +95,24 @@ export function AdvancesPage() {
         }
       />
 
+      <FilterBar>
+        <YearFilter value={year} onChange={setYear} />
+      </FilterBar>
+
       <DataTable
         rows={advances}
         columns={columns}
         getRowKey={(r) => r.id}
+        rowActions={(r) => (
+          <button
+            type="button"
+            onClick={() => setAttTarget(r)}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#1E5AA8] hover:underline"
+          >
+            <Paperclip className="w-3.5 h-3.5" />
+            Files
+          </button>
+        )}
         loading={isLoading}
         error={error}
         onRetry={() => refetch()}
@@ -149,6 +168,16 @@ export function AdvancesPage() {
           </div>
         </div>
       </Drawer>
+
+      {attTarget && (
+        <EntityAttachmentsDialog
+          open
+          onClose={() => setAttTarget(null)}
+          entityType="salary_advance"
+          entityId={attTarget.id}
+          title={`Advance — ${attTarget.employeeName}`}
+        />
+      )}
     </div>
   );
 }
