@@ -22,6 +22,7 @@ interface BackendCompanyView {
   defaultVatRate: string;
   fiscalYearStartMonth: number;
   lockDate: string | null;
+  requestToken?: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -62,6 +63,7 @@ function companyViewToCompany(v: BackendCompanyView): Company {
     baseCurrency: v.baseCurrency,
     defaultVatRate: v.defaultVatRate,
     periodLockDate: v.lockDate ?? null,
+    requestToken: v.requestToken ?? null,
     logoKey: v.logoKey ?? null,
     letterheadKey: v.letterheadKey ?? null,
     numbering: { ...DEFAULT_NUMBERING },

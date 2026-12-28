@@ -28,6 +28,8 @@ import { ExpenseEditorPage } from './features/expenses/ExpenseEditorPage';
 import { CashVouchersListPage } from './features/expenses/CashVouchersListPage';
 import { CashVoucherEditorPage } from './features/expenses/CashVoucherEditorPage';
 import { ApprovalsPage } from './features/approvals/ApprovalsPage';
+import { CashRequirementsPage } from './features/cashrequirements/CashRequirementsPage';
+import { RequestPage } from './features/cashrequirements/RequestPage';
 
 import { ReceiptsLibraryPage } from './features/receipts/ReceiptsLibraryPage';
 import { DocumentsPage } from './features/documents/DocumentsPage';
@@ -111,6 +113,11 @@ const router = createBrowserRouter([
     ),
   },
   {
+    // Public cash-request form — no login; the ?t= token identifies the company.
+    path: '/request',
+    element: <RequestPage />,
+  },
+  {
     path: '/',
     element: (
       <RequireAuth>
@@ -148,6 +155,7 @@ const router = createBrowserRouter([
       { path: 'cash-vouchers/new', element: <CashVoucherEditorPage /> },
       { path: 'cash-vouchers/:id', element: <CashVoucherEditorPage /> },
       { path: 'approvals', element: <RequirePermission permission="approve_voucher"><ApprovalsPage /></RequirePermission> },
+      { path: 'cash-requirements', element: <CashRequirementsPage /> },
 
       // Receipts Library & Company Documents
       { path: 'receipts', element: <ReceiptsLibraryPage /> },

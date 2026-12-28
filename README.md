@@ -396,6 +396,25 @@ The application separates backend infrastructure configuration from frontend run
 | `MAIL_FROM` / `MAIL_FROM_NAME` | Sender address and display name for emails |
 | `APPROVAL_REMINDER_HOURS` | Hours a draft voucher/payroll run waits before reminders (default 24) |
 
+#### Cash requirement request links
+
+Each company gets an unguessable public request link
+(`/request?t=<company.request_token>`) shown at the top of
+**Expenses → Cash requirements**. Pin it in the company WhatsApp group —
+staff tap it and fill in a simple mobile form (amount, purpose, optional
+name/project/site). No login, no WhatsApp API, no extra accounts needed.
+
+The public endpoints (`GET /api/v1/public/request-context`,
+`POST /api/v1/public/cash-requirements`) are unauthenticated, rate-limited,
+and keyed by the company token. A submission creates a **cash requirement**
+(`CR-YYYY-NNNNN`, source `link`) and notifies owners/accountants in-app and
+by email. Approvers then approve/reject/convert in the register at
+`/cash-requirements` — convert turns an approved requirement into an approved
+cash voucher ready to pay.
+
+The token is generated automatically per company (migration
+`024_request_token.sql`); regenerating it invalidates old links.
+
 #### Frontend — `Frontend/.env`
 
 | Variable | Purpose |

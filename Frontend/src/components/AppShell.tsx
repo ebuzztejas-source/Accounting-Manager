@@ -77,6 +77,7 @@ const NAV_GROUPS: NavGroup[] = [
     children: [
       { label: 'Expenses', to: '/expenses' },
       { label: 'Cash vouchers', to: '/cash-vouchers' },
+      { label: 'Cash requirements', to: '/cash-requirements' },
       { label: 'Approvals', to: '/approvals' },
     ],
   },

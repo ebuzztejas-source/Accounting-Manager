@@ -21,7 +21,11 @@ export type StatusValue =
   | 'planning'
   | 'on_hold'
   | 'recovered'
-  | 'in_progress';
+  | 'in_progress'
+  | 'pending'
+  | 'rejected'
+  | 'converted'
+  | 'cancelled';
 
 const STATUS_STYLES: Record<string, { label: string; classes: string }> = {
   draft: { label: 'Draft', classes: 'bg-slate-100 text-slate-700 border-slate-200' },
@@ -45,6 +49,10 @@ const STATUS_STYLES: Record<string, { label: string; classes: string }> = {
   on_hold: { label: 'On hold', classes: 'bg-[#FEF3C7] text-[#B45309] border-amber-200' },
   recovered: { label: 'Recovered', classes: 'bg-[#DCFCE7] text-[#15803D] border-green-200' },
   in_progress: { label: 'In progress', classes: 'bg-[#FEF3C7] text-[#B45309] border-amber-200' },
+  pending: { label: 'Pending', classes: 'bg-[#FEF3C7] text-[#B45309] border-amber-200' },
+  rejected: { label: 'Rejected', classes: 'bg-[#FEE2E2] text-[#B91C1C] border-red-200' },
+  converted: { label: 'Converted', classes: 'bg-[#DCFCE7] text-[#15803D] border-green-200' },
+  cancelled: { label: 'Cancelled', classes: 'bg-slate-100 text-slate-500 border-slate-200' },
 };
 
 export function StatusChip({ status, className }: { status: string; className?: string }) {

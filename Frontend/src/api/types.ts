@@ -109,6 +109,7 @@ export interface Company {
   periodLockDate: string | null;
   logoKey?: string | null;
   letterheadKey?: string | null;
+  requestToken?: string | null;
   logoDataUrl?: string;
   letterheadDataUrl?: string;
   numbering: NumberingSettings;
@@ -679,5 +680,37 @@ export interface AppNotification {
   entityType: string | null;
   entityId: string | null;
   readAt: string | null;
+  createdAt: string;
+}
+
+export type CashRequirementStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'converted'
+  | 'cancelled';
+
+export interface CashRequirement {
+  id: string;
+  companyId: string;
+  requirementNo: string;
+  amount: string;
+  purpose: string;
+  projectId: string | null;
+  projectName: string | null;
+  siteId: string | null;
+  siteName: string | null;
+  requesterName: string | null;
+  requesterPhone: string | null;
+  status: CashRequirementStatus;
+  source: 'whatsapp' | 'manual' | 'link';
+  rawMessage: string | null;
+  rejectionReason: string | null;
+  approvedBy: string | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  voucherId: string | null;
+  voucherNo: string | null;
+  expenseId: string | null;
   createdAt: string;
 }

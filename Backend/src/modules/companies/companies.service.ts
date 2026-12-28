@@ -23,6 +23,7 @@ export interface CompanyView {
   defaultVatRate: string;
   fiscalYearStartMonth: number;
   lockDate: string | null;
+  requestToken?: string | null;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -44,6 +45,7 @@ const companyColumns = `id, name, legal_name AS "legalName", tin, vrn, address, 
   country, phone, email, logo_key AS "logoKey", letterhead_key AS "letterheadKey",
   base_currency AS "baseCurrency", default_vat_rate AS "defaultVatRate",
   fiscal_year_start_month AS "fiscalYearStartMonth", lock_date AS "lockDate",
+  request_token AS "requestToken",
   is_active AS "isActive", created_at AS "createdAt", updated_at AS "updatedAt"`;
 
 const uuidPattern =
